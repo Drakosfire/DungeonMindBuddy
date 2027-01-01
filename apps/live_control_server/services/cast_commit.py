@@ -375,6 +375,10 @@ def change(saved, attempt, result, payment=None):
     for effect in result.get("equipment_effects", ()):
         old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
         _timed(data, effect["standard"]["kind"] + ":" + str(attempt.cast), caster=attempt.actor, **effect)
+    for index, effect in enumerate(result.get("attack_effects", ())):
+        old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
+        suffix = f":{index}" if index else ""
+        _timed(data, f"standard:{attempt.cast}{suffix}", caster=attempt.actor, **effect)
     if consequence := result.get("standard"):
         old = saved.draft.effects.model_dump(mode="json") if saved.draft.effects else _empty_effects()
         _timed(data, "standard:" + str(attempt.cast), caster=attempt.actor, **consequence)

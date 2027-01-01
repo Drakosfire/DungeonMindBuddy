@@ -27,11 +27,16 @@ def installed_grant(data, key):
     return grant
 
 
-def bind(saved, dst, use, profile, body, bounds):
+def bind(saved, dst, use, options, body, bounds):
     from . import creature_actions as creatures
 
     _, data = creatures.installed()
-    rule = profile.get("on_hit")
+    # Initial actor facts are part of the first roll digest, including
+    # when only a later option can grant a condition.
+    rules = [p["on_hit"] for p in options.values() if "on_hit" in p]
+    rule = rules[0] if rules else None
+    if any(r != rule for r in rules):
+        raise Conflict("Check the target requirements for these attacks.")
     if rule:
         field = rule["when"]["property"]
         label = rule["grant"]["label"]
@@ -63,9 +68,56 @@ def bind(saved, dst, use, profile, body, bounds):
             if use.close is None:
                 raise Conflict(f"Is {dst.name} within {near} ft?")
             return near if use.close else feet
+    elif rules:
+        # A later use may see a provisional grant. Verify after assembling
+        # the request. Single attacks have no prior use.
+        return feet
     if use.close is not None:
         raise Conflict("Check the current reach and posture.")
     return feet
+
+
+def bind_followups(release, facts, options, items, data):
+    from . import attack_worker
+
+    potential = {}
+    for index, item in enumerate(items):
+        target = item.target
+        if "posture" in facts["actors"][target]:
+            continue  # bind already verified the saved posture
+        use = facts["uses"][index]
+        profile = options[item.child]
+        bounds = profile["distances"][item.mode]
+        minimum = bounds[0] + 1 if item.long_range else 0
+        feet = use["observed"]["feet"]
+        if target in potential and any(
+            minimum <= near < feet for near in potential[target]
+        ):
+            prefix = dict(facts, uses=facts["uses"][:index], finish=False)
+            result = attack_worker.ask(
+                dict(owned_attack=dict(release=release, query=prefix))
+            )
+            if result.get("status") != "continue" or len(result["strikes"]) != index:
+                raise Conflict("Check the earlier attacks.")
+            origin = next(
+                (
+                    s["after"]["posture"]
+                    for s in result["strikes"]
+                    if s["target"] == target and s.get("grant")
+                ),
+                None,
+            )
+            if origin:
+                near = installed_grant(data, origin)["near"]
+                if minimum <= near < feet:
+                    if item.close is None:
+                        raise Conflict(f"Is the target within {near} ft?")
+                    use["observed"]["feet"] = near if item.close else feet
+                    continue
+        if item.close is not None:
+            raise Conflict("Check the current reach and posture.")
+        if rule := profile.get("on_hit"):
+            potential.setdefault(target, set()).add(rule["grant"]["near"])
 
 
 def consequence(data, action, strike):
