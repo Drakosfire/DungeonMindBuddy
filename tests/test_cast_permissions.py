@@ -688,7 +688,8 @@ def test_existing_grant_respects_local_ceiling():
         }
 
 
-def test_verified_list_and_book_constrain_existing_grant():
+@pytest.mark.parametrize("mixed_book", [False, True])
+def test_verified_list_and_book_constrain_existing_grant(mixed_book):
     from apps.live_control_server.services import spell_rosters as rosters
 
     _, a, pair, sheet = wizard()
@@ -696,6 +697,17 @@ def test_verified_list_and_book_constrain_existing_grant():
     key = "spellSlotHeader1"
     fields = pair[1].evidence.spans
     fields.append(NS(id=key, page=5, text="4", locator=Widget(field=key, occurrence=1)))
+    if mixed_book:
+        sheet.update(classes="Wizard 5 / Cleric 1", level=6)
+        fields.append(
+            NS(
+                id="classes",
+                page=1,
+                text=sheet["classes"],
+                locator=Widget(field="CLASS  LEVEL", occurrence=1),
+            )
+        )
+        next(f for f in fields if f.id == "spellSlotHeader3").text = "3"
     _, choices = rosters.sources(sheet["classes"], sheet["level"])
     menu = choices["wizard"]
     ordered = sorted(menu["identified"].items())
@@ -889,3 +901,143 @@ def test_independent_rank_correction_preserves_prior_receipt(monkeypatch):
     assert run()["status"] == "saved"
     (receipt,) = current[0].draft.pools
     assert (receipt.starting, receipt.remaining, receipt.sequence) == (3, 1, 5)
+
+
+def shared(classes="Bard 1 / Cleric 4"):
+    saved, a, pair, sheet = mixed()
+    sheet.update(
+        classes=classes, level=5, proficiency=3, abilities={"cha": 18, "wis": 14}
+    )
+    spans = pair[1].evidence.spans
+    spans[-1].text = classes
+    spans.append(
+        NS(
+            id="prepared",
+            page=5,
+            text="Yes",
+            locator=Widget(field="spellPrepared1", occurrence=1),
+        )
+    )
+    return saved, a, pair, sheet
+
+
+@pytest.mark.parametrize(
+    "classes", ["Bard 1 / Cleric 4", "Cleric 4 / Bard 1", "Bard 1 / Sorcerer 4"]
+)
+def test_shared_source_healing(monkeypatch, classes):
+    setup = shared(classes)
+    _, a, pair, sheet = setup
+    assert c.sheet_status(pair, sheet) == {a.occurrence: "bound"}
+    spec, source, _ = c.bind(pair, sheet, a)
+    assert source == "Bard" and spec["caps"] == {1: 4, 2: 3, 3: 2}
+    check_healing(monkeypatch, setup, 4)
+
+
+def test_shared_higher_slots_do_not_grant_a_higher_spell():
+    _, a, pair, sheet = shared()
+    spell = next(r for r in c.save_cast.catalog() if r["name"] == "Mass Healing Word")
+    fields = {s.id: s for s in pair[1].evidence.spans}
+    fields["spellName1"].text = spell["name"]
+    fields["spellPage1"].text = spell["references"][0]
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    # The same page and payment schedule work when the source earns it.
+    sheet["classes"] = fields["classes"].text = "Bard 5 / Fighter 1"
+    sheet["level"] = 6
+    assert c.bind(pair, sheet, a)[0]["caps"] == {3: 2}
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("spellCastingAbility0", "WIS"),
+        ("spellSlotHeader2", "2"),
+        ("spellSlotHeader3", ""),
+        ("ProfBonus", "2"),
+        ("prepared", "No"),
+        ("prepared", None),
+        ("spellSource1", "Cleric"),
+    ],
+)
+def test_shared_source_rechecked_before_payment(monkeypatch, key, value):
+    saved, a, pair, sheet = shared()
+    current, run, latest = transaction(monkeypatch, saved, a, pair, sheet)
+    a.sequences = {str(r["level"]): 0 for r in run()["pools"]}
+    a.adjust = dict.fromkeys(a.sequences, 1)
+    entries = pair[1].evidence.spans
+    field = next(s for s in entries if s.id == key)
+    if value is None:
+        entries.remove(field)
+    else:
+        field.text = value
+    with pytest.raises(c.Conflict):
+        run()
+    assert current[0] == saved
+    assert latest(None, None, None, None, "slot:1") == (0, None)
+
+
+def test_separate_payment_held_even_with_matching_shared_capacity():
+    _, a, pair, sheet = shared("Bard 5 / Warlock 1")
+    sheet["level"] = 6
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_mixed_cantrip_without_slot_headers():
+    _, a, pair, sheet = shared("Sorcerer 1 / Fighter 4")
+    sheet.update(attacks="Fire Bolt · +7 · 2d10 Fire")
+    fields = pair[1].evidence.spans
+    fields[:] = [
+        s
+        for s in fields
+        if not s.id.startswith("spellSlotHeader") and s.id != "prepared"
+    ]
+    for s in fields:
+        s.text = {
+            "spellName1": "Fire Bolt",
+            "spellPage1": "PHB-2024 274",
+            "spellCastingClass0": "Sorcerer",
+            "spellSource1": "Sorcerer",
+            "spellSaveHit1": "+7",
+        }.get(s.id, s.text)
+    spec, _, facts = c.bind(pair, sheet, a)
+    assert facts["class_level"] == 1 and facts["level"] == 5 and "caps" not in spec
+    sheet["attacks"] = "Fire Bolt · +7 · 1d10 Fire"
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+
+
+def test_shared_preparation_is_local_to_one_list():
+    from apps.live_control_server.services import spell_rosters as rosters
+
+    _, a, pair, sheet = shared()
+    sheet.update(name="Reader", extraction="widgets")
+    _, menus = rosters.sources(sheet["classes"], sheet["level"])
+    option = "spell_healing_word"
+
+    def roster(owner, rank, include):
+        menu = menus[owner]
+        keys = sorted(menu["identified"].items())
+        free = [k for k, v in keys if v[2] == "cantrip"]
+        options = [k for k, v in keys if v[2] == "ordinary" and k != option]
+        return dict(
+            program=rosters._PROGRAM,
+            rank=rank,
+            cantrips=free[: menu["cantrips"]],
+            prepared=(([option] if include else []) + options)[: menu["prepared"]],
+        )
+
+    sheet["spell_rosters"] = {"cleric": roster("cleric", 4, True)}
+    assert c.bind(pair, sheet, a)[1] == "Bard"
+    marker = pair[1].evidence.spans.pop()
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    pair[1].evidence.spans.append(marker)
+    sheet["spell_rosters"]["bard"] = roster("bard", 1, False)
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
+    sheet["spell_rosters"]["bard"] = roster("bard", 1, True)
+    assert c.bind(pair, sheet, a)[1] == "Bard"
+    sheet["spell_rosters"]["cleric"]["rank"] = 3
+    with pytest.raises(c.Conflict):
+        c.bind(pair, sheet, a)
