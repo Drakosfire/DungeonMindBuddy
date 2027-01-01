@@ -1789,11 +1789,12 @@ def _conversation_draft_access(request: Request, world_id: str) -> str:
 
 class SearchPublicationStatus(BaseModel):
     pending: bool
+    pending_saved_changes: bool
 
 
 @router.get("/worlds/{world_id}/search-publication", response_model=SearchPublicationStatus)
 def get_search_publication_status(world_id: str, request: Request):
-    from application_state.ingest.document_search_work import pending_document_search_work
+    from application_state.ingest.document_search_work import document_search_publication_status
     from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
 
     principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
@@ -1801,8 +1802,10 @@ def get_search_publication_status(world_id: str, request: Request):
         raise HTTPException(status_code=403)
     verified = _verified_world_id(world_id)
     try:
+        status = document_search_publication_status(verified)
         return SearchPublicationStatus(
-            pending=bool(pending_document_search_work(world_id=verified, limit=1)),
+            pending=status != "current",
+            pending_saved_changes=status == "saved_changes",
         )
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

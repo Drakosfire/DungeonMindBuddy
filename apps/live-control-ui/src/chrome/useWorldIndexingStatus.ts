@@ -3,6 +3,11 @@ import { apiFetch } from "../api/liveTransport";
 
 const POLL_MS = 5_000;
 
+interface PublicationStatus {
+  pending: boolean;
+  pending_saved_changes?: boolean;
+}
+
 export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boolean, subject: string | null) {
   const scope = JSON.stringify([worldId, checkOnMount, subject]);
   const [pendingScope, setPendingScope] = useState<string | null>(null);
@@ -14,35 +19,54 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastPending = false;
 
-    function refresh() {
+    function stopRead() {
       clearTimeout(timer);
       request?.abort();
+      request = undefined;
+    }
+
+    function refresh() {
+      if (document.hidden || request) return;
+      clearTimeout(timer);
       const controller = new AbortController();
       request = controller;
       const { signal } = controller;
-      void apiFetch<{ pending: boolean }>(
+      void apiFetch<PublicationStatus>(
         path,
         { signal, cache: "no-store" },
       ).then(status => {
         if (signal.aborted) return;
-        lastPending = status.pending === true;
+        lastPending = (status.pending_saved_changes ?? status.pending) === true;
         setPendingScope(lastPending ? scope : null);
       }).catch(() => {
         // Retry an already-observed pending save after a transient read failure.
       }).finally(() => {
-        if (!signal.aborted && lastPending) timer = setTimeout(refresh, POLL_MS);
+        if (request !== controller) return;
+        request = undefined;
+        if (lastPending && !document.hidden) timer = setTimeout(refresh, POLL_MS);
       });
+    }
+
+    function onSave() {
+      stopRead();
+      refresh();
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) stopRead();
+      else refresh();
     }
 
     setPendingScope(null);
     if (checkOnMount) refresh();
-    window.addEventListener("buddy:document-saved", refresh);
+    window.addEventListener("buddy:document-saved", onSave);
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      clearTimeout(timer);
-      request?.abort();
-      window.removeEventListener("buddy:document-saved", refresh);
+      stopRead();
+      window.removeEventListener("buddy:document-saved", onSave);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [worldId, checkOnMount, scope]);
 
