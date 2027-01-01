@@ -274,3 +274,44 @@ def test_missed_attack_does_not_authorize_proximity_or_a_new_historical_grant():
     )
     with pytest.raises(c.Conflict):
         c.resolve(saved, x, None)
+
+
+def test_three_strikes_return_to_first_recipient_preserves_both_grants():
+    from tests.test_creature_actions import following, options_for
+
+    card = next(a for a in c.menu()["actors"] if a["title"] == "Djinni")
+    (parent,) = card["combinations"]
+    options, defenses = options_for(card, parent)
+    bolt = next(a for a in options if "on_hit" in a)
+    saved = encounter(card)
+    saved.draft.entities.append(
+        saved.draft.entities[1].model_copy(update=dict(id="u", order=3))
+    )
+    x = attempt(bolt, "ranged").model_copy(
+        update=dict(
+            child=bolt["key"],
+            strike=parent["key"],
+            defense=defenses,
+            property_value="Medium",
+            immune=False,
+        )
+    )
+    first = hit(saved, x, [18])
+    second = hit(saved, following(first, target="u"), [18])
+    progress = c.resolve(saved, second, None)["decision"]
+    assert [(r["target"], r["posture"]) for r in progress["results"]] == [
+        ("t", bolt["key"]),
+        ("u", bolt["key"]),
+    ]
+    with pytest.raises(c.Conflict, match="within"):
+        c.resolve(saved, following(second, target="t"), None)
+    third = hit(saved, following(second, target="t", close=True), [18, 1])
+    final = c.resolve(saved, third, None)
+    amount = bolt["damage"]["average"]
+    assert [r.hp for r in final.entities[1:]] == [200 - 2 * amount, 200 - amount]
+    assert [e.target_ids for e in final.effects.active] == [["t"], ["u"]]
+    assert len(final.expenditures) == 1
+    undo = c.cast_commit.undo(
+        saved.model_copy(update=dict(revision=2, draft=final)), x.cast
+    )
+    assert undo.entities == saved.draft.entities and undo.effects == saved.draft.effects
