@@ -6,6 +6,10 @@ import type { Use } from '../players/StandardActions';
 
 export function posture(draft:CombatEncounterDraft,id:string,roster?:Roster){
   const source=draft.effects?.active.find(e=>e.standard?.origin_action&&e.target_ids.includes(id))?.standard?.origin_action;
+  return postureRule(source,roster);
+}
+
+export function postureRule(source?:string,roster?:Roster){
   if(!source)return;
   for(const actor of roster?.actors??[]){
     const rule=actor.actions.find(action=>action.key===source)?.on_hit;

@@ -395,3 +395,41 @@ it.each([true,false])('sends a fresh crawl after a saved revision, bound = %s',a
   }
   expect(send.mock.calls[0][0].cast).not.toBe(send.mock.calls[1][0].cast);
 });
+
+it('binds target facts once and asks about provisional posture only on that target',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  HTMLDialogElement.prototype.close=function(){this.open=false};
+  const {owner,victim,draft}=scene();
+  draft.entities.push({...victim,id:'other',name:'Other',order:3});
+  const first={...card.actions[0],on_hit:hitRule};
+  const second={...card.actions[0],key:'lash',title:'Whip',distances:{melee:[10]}};
+  const combo={key:'pair',title:'Flurry',cost:first.cost,page:301,count:2,options:[first.key,second.key]};
+  const value={...menu,actors:[{...card,actions:[first,second],combinations:[combo]}]};
+  const send=vi.fn().mockResolvedValueOnce({status:'ask',request:'a',decision:{kind:'next',remaining:1,
+    results:[{target:victim.id,hit:true,hp:2,posture:first.key}]}}).mockResolvedValueOnce({status:'saved'});
+  const casting={send,key:'test',allowances:async()=>({
+    active:true,balances:[{key:'action',left:1,label:'Action'}],rulings:[],
+  })} as unknown as Casting;
+  render(<CombatRosterWorkspace draft={draft} rules={{...rules,value}} casting={casting}
+    renderRow={(e,p)=><tr key={e.id}><td>{e.id===owner.id&&<button onClick={event=>p.open(event.currentTarget)}>Open</button>}</td></tr>}/>);
+  fireEvent.click(screen.getByText('Open'));
+  await waitFor(()=>expect((screen.getByLabelText('Flurry · Sling') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByLabelText('Flurry · Sling'));
+  const modal=within(screen.getByRole('dialog',{name:'Flurry'}));
+  fireEvent.click(modal.getByText('Scout'));
+  fireEvent.click(modal.getByLabelText('Small'));
+  fireEvent.click(modal.getByLabelText('No'));
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await modal.findByText(/Scout · Hit · 2 HP · Prone/);
+  fireEvent.click(modal.getByText('Whip'));
+  fireEvent.click(modal.getByText('Other'));
+  expect(modal.queryByText(/within 6 ft/)).toBeNull();
+  modal.getByText('Target size');
+  fireEvent.click(modal.getByText('Scout'));
+  expect(modal.queryByText('Target size')).toBeNull();
+  modal.getByText('Target prone · within 6 ft?');
+  fireEvent.click(modal.getByLabelText('Yes'));
+  fireEvent.click(modal.getByText(/Enter roll/));
+  await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][0]).toMatchObject({target:victim.id,child:'lash',close:true,property_value:'Small',immune:false});
+});
