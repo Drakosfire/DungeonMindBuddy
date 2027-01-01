@@ -1102,6 +1102,10 @@ def graph(
         if mark:
             mark(phase)
         return None
+    if request.retained_only:
+        # The ordinary read may still be forming this projection. A recovery
+        # probe may only revalidate existing bytes, never start a second read.
+        return None
     if request.compact and conditional is not None and conditional.current_display:
         current = _current_record_display(bound, principal, conditional, mark)
         if current is not None:
