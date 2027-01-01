@@ -10083,3 +10083,36 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
 
     roles.side_effect = change_source
     assert hosted.client.post("paths", json=body).status_code == 409
+
+
+def test_graph_paths_only_open_pinned_spans(monkeypatch):
+    from apps.live_control_server.services import native_graph_paths as service
+    from types import SimpleNamespace as NS
+
+    head = NS(space_id="world", revision_id="revision", source_epoch=4)
+    context = NS(head=head, domain="domain")
+    keys = ("first", "missing", "other")
+    catalog = NS(source_authority_epoch=4, sources=[
+        NS(origin=NS(object_id="document"), evidence_ref_ids=keys),
+    ])
+    batch = NS(passages=(NS(text="A", source_authority_epoch=3), None,
+                         NS(text="B", source_authority_epoch=5)))
+
+    def open_catalog(repo, *, authorize, evidence_ref_ids, **kwargs):
+        assert authorize(None, "world", "revision")
+        assert not authorize(None, "other", "revision")
+        assert evidence_ref_ids == keys
+        return "selected"
+
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(service.explorer, "_assert_binding", lambda *a, **kw: None)
+    monkeypatch.setattr(service.explorer.native, "read_repository", lambda: None)
+    monkeypatch.setattr(service, "open_record_source_catalog_if_active", open_catalog)
+    monkeypatch.setattr(service, "list_admitted_native_text_sources", lambda *a, **kw: catalog)
+    monkeypatch.setattr(service, "open_admitted_native_evidence_spans", lambda *_: batch)
+    assert service._passages(keys, {}, None, head, ValueError()) == {
+        "first": service.Passage("document", "A"),
+    }
+    catalog.source_authority_epoch = 5
+    with pytest.raises(ValueError):
+        service._passages(keys, {}, None, head, ValueError())
