@@ -27,10 +27,13 @@ function Requirement({world,sheetQuery,choice}:Pinned){
   },[world,sheetQuery,choice.source,choice.evidence,attempt]);
   const found=result?.classes.map(name=>name.charAt(0).toUpperCase()+name.slice(1)).join(", ");
   const missing=result?.missing??[];
+  if(result===null)return <div className="inv-tools">
+    <small role="status">Couldn’t check this sheet.</small>
+    <button type="button" title="Retry prerequisite check" aria-label="Retry prerequisite check"
+      onClick={()=>{show(undefined);retry(n=>n+1);}}>↻</button>
+  </div>;
   return <small role="status">
     {result===undefined?"Checking attunement requirements…":
-      !result?<>Couldn’t check this sheet. <button type="button" title="Retry prerequisite check"
-        aria-label="Retry prerequisite check" onClick={()=>{show(undefined);retry(n=>n+1);}}>↻</button></>:
       found?"Meets the class requirement · "+found:
       missing.includes("spell_source")?"Check for spellcasting from a feature or trait.":
       missing.includes("species")?"Check species or an existing attunement.":
