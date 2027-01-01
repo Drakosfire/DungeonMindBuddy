@@ -1587,8 +1587,8 @@ and the PlayersPage tests. Both branches passed 362 focused backend
 checks with one private sheet skipped on each. The 121 Players tests,
 type checks and CI inventory passed. The local browser rendered both
 examples above from synthetic records and recorded worker responses.
-These checks cover the editor in isolation. Production activation and
-signed-in checks remain pending. No spell gained execution credit.
+The [signed-in Cleric check](#signed-in-slot-and-level-checks) also passed.
+No spell gained execution credit.
 
 ## Base casting values by source
 
@@ -1873,3 +1873,55 @@ Both preparation limits stayed at 4.
 Closed without saving and verified revision 1.
 The editor still took several seconds to open.
 This check establishes functionality only.
+
+### Signed-in slot and level checks
+
+[Retained choices](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53094726087)
+and the [account selection release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53096690430)
+were exercised with isolated records. The first Undo exposed a missing
+level in the receipt and the request failed during service pressure.
+The [label correction](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/53101023353)
+activated a2dfa41e10eb with matching staged and live images.
+Readiness returned 200 and anonymous identity returned 401.
+The label can show the tier only when the receipt carries it.
+That presentation change does not explain the earlier HTTP 500.
+
+In a one-actor practice encounter a Bard 5 / Warlock 1 cast Healing
+Word on itself. Two rolls of 2 and 3 plus 4 raised HP from 20 to 29.
+The independent choice left 0/1 Pact Magic and 4/4, 3/3, 2/2 shared.
+Reload showed “Spent 1 slot”. Undo at revision 7 restored 20 HP,
+the bonus action and every pool. Repeating with a shared level-one
+slot saved revision 8. Reload showed “Spent 1 level 1 slot”, 29 HP,
+bonus spent, Pact Magic 1/1 and shared balances 3/4, 3/3, 2/2.
+Undo at revision 9 restored 20 HP, bonus ready and all four pools.
+Only this spell and split were exercised live. Other actions remain
+binding or isolated checks.
+
+In Players, the saved Cleric 3 retained Thaumaturge and a complete
+list of four cantrips and six prepared spells. Drafting Cleric 4
+allowed five and seven. Keeping three original cantrips counted one
+replacement and one new pick. Keeping two correctly reported two
+replacements against a limit of one. The totals stayed the same.
+Closing the draft left level 3, revision 1. Druid replacement limits
+remain an isolated test.
+
+### Slow sheet saves
+
+A create request timed out and eventually completed in 631 seconds.
+A second test left a committed graph identity without a saved sheet
+after a release. The editor linked the PDF to that exact existing
+identity. The linked save timed out in the browser and returned 200 on
+the server after 154.7 seconds. Both records were verified before
+accepting the readings separately. The server sampled full graph
+materialization during the linked save. A timeout is an unknown
+outcome. Check saved revisions and graph identity before retrying.
+A roster display result cannot authorize a write.
+
+### Equipment prerequisites
+
+[All 258 magic-item headings](https://github.com/Drakosfire/RulesIngestion/pull/550)
+compiled through the selector port. [The worker replay](https://github.com/Drakosfire/RulesIngestion/pull/551)
+compared 789 observations including 56 unresolved for missing facts.
+The 21 restricted definitions now carry evidence in the single catalog.
+A successful recipient check does not create an active bond.
+No item or spell changed execution status.
