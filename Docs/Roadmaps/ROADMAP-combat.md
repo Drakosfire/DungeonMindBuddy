@@ -340,6 +340,17 @@ extending execution. Distinguish references, mechanically complete choices
 and unresolved clauses. Keep one payment per ordinary attack until a
 reviewed parent action establishes a different cost.
 
+**H4 to H5 · Repeated actions** · [The comparison](https://github.com/Drakosfire/RulesIngestion/pull/582)
+and [catalog](https://github.com/Drakosfire/RulesIngestion/pull/583)
+identify 48 repeats among 64 sequences with every required strike
+available. Register `h4-repeated-offers`. Prove Animated Armor’s Slams
+and the Deva’s Holy Maces. Reuse 26 existing count records and supply
+22 missing quantities from reviewed evidence. Freeze before the other
+46. Preserve individual attack prices outside the parent. Verify a
+single payment, independent targets, rolls, defenses and HP changes,
+cancellation, stale inputs, reload and Undo before live credit.
+Keep the 133 other sequences outside this contract.
+
 The [advancement audit](https://github.com/Drakosfire/RulesIngestion/pull/402)
 added table provenance. That audit measures source coverage only. Require
 grant, authorization, resolution and reload proof for each capability.
