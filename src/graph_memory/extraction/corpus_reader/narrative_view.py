@@ -5,7 +5,31 @@ from collections.abc import Mapping
 from hashlib import sha256
 import re
 
-from .narrative import Beat, construct, passage_series
+from .narrative import Beat, construct, passage_series, words
+
+
+def _development(b):
+    """Reading cues only. Neither tense nor truth follows from a keyword."""
+    if b.record["kind"] != "event":
+        return {}
+    change = b.record.get("change")
+    if change in ("resolves", "revises", "unresolved"):
+        return {"development": change}
+    if words(
+        r"discovery|commitment|assignment|permission|approval|forecast|threat|"
+        r"decision|warning|plan|alternatives|intention|rescue|captured|acquisition",
+        b.record["modality"].casefold(),
+    ):
+        return {"development": "modality"}
+    if words(
+        r"received|acquired|obtained|picks? up|picked up|rescued|pulls? out|"
+        r"saved from|killed|died|injured|wounded|unconscious|major damage|"
+        r"exhaustion|severed|learned|discovered|revealed|approved|promised|"
+        r"swore|betrayed|joined forces|threatens?|collapses?",
+        b.verb + " " + str(b.record.get("text", "")).casefold(),
+    ):
+        return {"development": "wording"}
+    return {}
 
 
 def _row(summary, claim):
@@ -107,6 +131,7 @@ def project_narrative(claims, entries):
                 line=_line(b.passage),
                 scene=b.record["scene"],
                 order=b.record["order"],
+                **_development(b),
             )
         groups = construct(events)
         sessions.append(
