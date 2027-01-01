@@ -544,3 +544,25 @@ the App transaction are separate. A later custody or evidence change
 withholds the observation on reload. Undo appends a correction for
 the latest decision in the same session and sheet revision. It does
 not rewrite an earlier report, reverse a rest or refund resources.
+
+### Comparing conditional bonuses
+
+[The four supported grants](https://github.com/Drakosfire/RulesIngestion/pull/566)
+extend the installed item port. The complete worker also pins items through
+binding.json. Keep the manifest and RulesEngine revision together. Test
+both cross-paired artifacts for rejection before deployment.
+
+Only an explicit, complete selection that includes the current copy
+can offer the bonus comparison. The existing capacity routes return
+benefit_options when every selected source supplies a reviewed grant.
+Send benefits.observed keyed by those current instance identifiers and
+benefits.included keyed by property. For each property, include the exact
+copies already reflected in the sheet, or an empty array for a known
+unadjusted basis. Omit unknowns. The host supplies printed AC and requests
+a delta for checks and saves. A printed bonus is never assumed to be zero.
+The installed worker owns decisions and numeric composition.
+
+The comparison has no writes. A rest decision cannot include these
+observations. A missing property basis or unknown condition must stay
+unresolved. A dated list can preselect copies but does not establish wear.
+Recheck both the authorized inventory view and current sheet before use.
