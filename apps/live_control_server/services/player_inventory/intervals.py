@@ -97,6 +97,26 @@ def _supported(answer, check, decision, reason):
         return who == "excluded"
     if reason == "separation":
         return check.separation is not None
+    if decision == "blocked":
+        match reason:
+            case "interrupt":
+                return bool(check.rest and check.rest.interruptions)
+            case "block":
+                return check.blocked is True
+            case "capacity":
+                return capacity.get("decision") in ("copy_limit", "total_limit")
+            case "recipient":
+                return check.dead is True or who == "excluded"
+            case "begin":
+                return bool(
+                    check.rest
+                    and (
+                        check.rest.contact is False
+                        or check.rest.used_for_inspection is True
+                    )
+                )
+            case "interval":
+                return check.rest is not None
     if decision not in ("begin", "retain", "end"):
         return True
     if (

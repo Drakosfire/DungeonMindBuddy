@@ -613,6 +613,10 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
         assert invalid.value.status_code == 503
 
     for bad in (
+        dict(
+            decision="blocked", reason="interrupt", rule="glossary_short_rest_interrupt"
+        ),
+        dict(decision="blocked", reason="capacity", rule=None),
         dict(interval="stale"),
         dict(snapshot={}),
         dict(decision="end"),
@@ -644,6 +648,22 @@ def test_capacity_combat_uses_placed_review_and_invalidates_moved_turn(monkeypat
         )
 
     monkeypatch.setattr(attack_worker, "ask", false_death)
+    with pytest.raises(HTTPException) as invalid:
+        read()
+    assert invalid.value.status_code == 503
+    unlocked = _active("release") | dict(blocked=False)
+    release = active.model_copy(
+        update=dict(check=service.active_items.intervals.Check.model_validate(unlocked))
+    )
+    request = request.model_copy(update=dict(item_check=release))
+    monkeypatch.setattr(
+        attack_worker,
+        "ask",
+        lambda data: (
+            false_death(data)
+            | dict(decision="blocked", reason="block", rule="magic_item_curse_unattune")
+        ),
+    )
     with pytest.raises(HTTPException) as invalid:
         read()
     assert invalid.value.status_code == 503
