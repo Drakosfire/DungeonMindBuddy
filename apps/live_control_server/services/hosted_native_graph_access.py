@@ -77,6 +77,7 @@ _REQUESTS = {
     INSPECTION_READ_PATH: TypeAdapter(GraphRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
     f"{EXPLORER_PREFIX}/find": TypeAdapter(NativeGraphExplorerFindRequest),
+    f"{EXPLORER_PREFIX}/recent-connections": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/create-context": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),

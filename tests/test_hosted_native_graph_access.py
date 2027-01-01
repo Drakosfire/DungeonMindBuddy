@@ -464,6 +464,7 @@ def hosted(monkeypatch, request):
                for operation in OPERATIONS},
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
             ("POST", f"{EXPLORER}/find"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/find")],
+            ("POST", f"{EXPLORER}/recent-connections"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/recent-connections")],
             ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
@@ -1207,6 +1208,23 @@ def test_graph_add_context_uses_hosted_owner_scope(hosted, monkeypatch):
     assert hosted.client.post("create-context", json={**payload, "managed_world_id": "foreign"}).status_code == 403
     assert hosted.client.post("create-context", json=payload, origin="https://foreign.example.test").status_code == 403
     assert calls == [("managed", "managed", HOSTED_OWNER)]
+
+
+def test_recent_connections_require_the_hosted_world_owner(hosted, monkeypatch):
+    from unittest.mock import Mock
+
+    preview = Mock(return_value={"connections": []})
+    monkeypatch.setattr(explorer_service, "recent_connections", preview)
+    body = {"managed_world_id": "managed"}
+    assert hosted.client.post("recent-connections", json=body, session="other-session").status_code == 403
+    assert hosted.client.post("recent-connections", json={**body, "managed_world_id": "foreign"}).status_code == 403
+    assert hosted.client.post("recent-connections", json=body, origin="https://foreign.example.test").status_code == 403
+    preview.assert_not_called()
+    allowed = hosted.client.post("recent-connections", json=body)
+    assert allowed.status_code == 200 and allowed.json() == {"connections": []}
+    assert "no-store" in allowed.headers["cache-control"]
+    assert preview.call_args.args[1].managed_world_id == "managed"
+    assert preview.call_args.args[1].subject == HOSTED_OWNER
 
 
 def test_graph_find_uses_hosted_owner_scope(hosted, monkeypatch):

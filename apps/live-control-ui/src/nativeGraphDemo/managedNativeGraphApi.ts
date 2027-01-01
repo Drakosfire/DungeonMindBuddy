@@ -14,6 +14,8 @@ import {
   type VerifiedGraphChange,
   type NativeGraph,
   type NativeGraphDemoApi,
+  type NativeGraphRecentConnections,
+  type NativeGraphRecentEndpoint,
   type NativeGraphDemoTransport,
   type NativeGraphDecodedResponse,
   type NativePrepareRequest,
@@ -22,6 +24,7 @@ import {
 
 const BASE = "/api/live/native-graph-explorer";
 const FIND_PATH = `${BASE}/find`;
+const RECENT_CONNECTIONS_PATH = `${BASE}/recent-connections`;
 const GRAPH_PATH = `${BASE}/graph`;
 const CREATE_CONTEXT_PATH = BASE + "/create-context";
 const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
@@ -114,6 +117,19 @@ function isInspectionPin(value: unknown): value is InspectionPin {
     && Number.isSafeInteger(value.binding_version)
     && (value.binding_version as number) >= 1
     && nonEmptyString(value.revision_id);
+}
+
+function isRecentEndpoint(value: unknown): value is NativeGraphRecentEndpoint {
+  return isRecord(value) && nonEmptyString(value.id) && nonEmptyString(value.label);
+}
+
+function isRecentConnections(value: unknown): value is NativeGraphRecentConnections {
+  return isRecord(value) && isInspectionPin(value.scope)
+    && Array.isArray(value.connections) && value.connections.length <= 8
+    && value.connections.every(connection => isRecord(connection)
+      && nonEmptyString(connection.id) && nonEmptyString(connection.predicate)
+      && isRecentEndpoint(connection.source) && isRecentEndpoint(connection.target))
+    && new Set(value.connections.map(connection => connection.id)).size === value.connections.length;
 }
 
 function isNativeAssertion(value: unknown): boolean {
@@ -586,6 +602,23 @@ export function createManagedNativeGraphApi(
     confirmChange: input => requestChange(CONFIRM_PATH, input, parseGraphConfirmation),
     readChange: (input, checkDraft = false) => requestChange(OPERATIONS_READ_PATH, input,
       (value, id) => parseGraphOperation(value, id, checkDraft), checkDraft),
+    async readRecentConnections(signal) {
+      const { response, body } = await send(RECENT_CONNECTIONS_PATH, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ managed_world_id: managedWorldId }),
+        signal,
+      }, generation);
+      if (response.status === 204) return null;
+      if (!response.ok) return throwManagedResponseError(response, body);
+      if (!isRecentConnections(body) || body.scope.managed_world_id !== managedWorldId
+        || (binding && !sameBinding(binding, {
+          managedWorldId, nativeWorldId: body.scope.native_world_id, bindingVersion: body.scope.binding_version,
+        }))) {
+        throw invalidManagedGraph("The recent connections did not match the selected World.");
+      }
+      return body;
+    },
     async findObjects(query, signal) {
       const { response, body } = await send(FIND_PATH, {
         method: "POST",

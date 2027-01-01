@@ -1,5 +1,5 @@
 import type { AuthoredGraphReferenceV1 } from "../api/types";
-import type { NativeGraphChronology, NativeGraphEntity } from "../api/nativeGraphInspection";
+import type { InspectionPin, NativeGraphChronology, NativeGraphEntity } from "../api/nativeGraphInspection";
 
 export type NativeObjectKind = "person" | "location" | "event";
 
@@ -157,12 +157,28 @@ export type VerifiedGraphChange = {
 
 export type NativeGraphCreateContext = Pick<NativeGraph, "world_id" | "revision_id" | "capabilities">;
 
+export interface NativeGraphRecentEndpoint {
+  readonly id: string;
+  readonly label: string;
+}
+
+export interface NativeGraphRecentConnections {
+  readonly scope: InspectionPin;
+  readonly connections: readonly {
+    readonly id: string;
+    readonly predicate: string;
+    readonly source: NativeGraphRecentEndpoint;
+    readonly target: NativeGraphRecentEndpoint;
+  }[];
+}
+
 export interface NativeGraphDemoApi {
   readCreateContext?(signal?: AbortSignal): Promise<NativeGraphCreateContext>;
   confirmChange?(operation: NativePrepareRequest): Promise<VerifiedGraphChange | ConfirmResult>;
   readChange?(operation: NativePrepareRequest, checkDraft?: boolean): Promise<VerifiedGraphChange | OperationLookupResult>;
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
+  readRecentConnections?(signal: AbortSignal): Promise<NativeGraphRecentConnections | null>;
   findObjects?(query: string, signal: AbortSignal): Promise<readonly AuthoredGraphReferenceV1[]>;
   searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
   inspectCurrentNode?(nodeId: string, signal: AbortSignal): Promise<NativeGraphEntity>;
