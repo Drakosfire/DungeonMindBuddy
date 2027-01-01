@@ -7,7 +7,12 @@ import type {CombatEncounterRecord} from './combatTypes';
 
 export type Delivery = 'melee'|'ranged';
 export type Damage = {kind:string} & ({fixed:number}|{average:number;dice:number;sides:number;modifier:number});
+export type OnHit={
+  when:{property:string;domain:string[];accept:string[]};
+  grant:{label:string;near:number;stand:number;crawl:number;until:'stand'};
+};
 export type Attack = {
+  on_hit?:OnHit;
   key:string;title:string;page:number;bonus:number;
   cost:{pool:string;amount:number};
   distances:Partial<Record<Delivery,number[]>>;
@@ -16,11 +21,13 @@ export type Attack = {
 };
 export type Combination = Pick<Attack,'key'|'title'|'page'|'cost'> & {count:number;options:string[]};
 export type Creature = {
+  subject?:{properties:Record<string,string[]>;immunities:Record<string,boolean>;speed:number};
   combinations?:Combination[];
   definition:string;title:string;page:number;ac:number;hp:number;actions:Attack[];
 };
 export type Roster = {status:'roster';release:string;actors:Creature[];previous?:Record<string,string[]>};
 export type Use = {
+  property_value?:string;immune?:boolean;close?:boolean;
   child?:string;target:string;mode:Delivery;
   defense:string|Record<string,string>;roll:string;long_range:boolean;
   answers:{request:string;value:number[]|'average'}[];

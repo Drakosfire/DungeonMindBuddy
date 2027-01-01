@@ -1,3 +1,5 @@
+import {Fragment} from 'react';
+import {PostureActions,posture} from './CreaturePosture';
 import {CreatureSheet,useActiveCreature} from './CreatureSheet';
 import {timeSheet} from "./sheetTiming";
 import {isCombatantInAction} from "./combatTurn";
@@ -175,14 +177,24 @@ export function CombatRosterWorkspace({rules,playerWorld, turnPending, casting, 
             {sheet}
           </aside>)}</TrackerTargets.Provider>
       <CombatRosterTable visibilityKey={visibilityKey} undo={aiming?null:undo} footer={aiming?null:footer} draft={draft}
-        renderRow={(entity, hidden) => targeting ? <TargetRow key={entity.id} entity={entity} mode={targeting} hidden={hidden}/> : renderRow(entity, {
-          hidden,
-          available: Boolean(entity.rule_actor || entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
-          selected: entity.id === selected?.id && hasSource, regionId,
-          open: trigger => {
-            setSelection({id: entity.id, trigger, turn});
-          },
-        })}/>
+        renderRow={(entity, hidden) => {
+          if(targeting)return <TargetRow key={entity.id} entity={entity} mode={targeting} hidden={hidden}/>;
+          const rendered=renderRow(entity, {
+            hidden,
+            available: Boolean(entity.rule_actor || entity.companion_card || (playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
+            selected: entity.id === selected?.id && hasSource, regionId,
+            open: trigger => {
+              setSelection({id: entity.id, trigger, turn});
+            },
+          });
+          if(hidden||!casting||entity.rule_actor||entity.player_sheet||entity.defeated||entity.waiting_to_enter||
+              entity.id!==draft.active_turn_entity_id||!entity.hp)return rendered;
+          const rule=posture(draft,entity.id,rules?.value);
+          return rule?<Fragment key={entity.id}>{rendered}
+            <tr><td colSpan={8}><PostureActions actor={entity} draft={draft} rule={rule} casting={casting}
+              key={casting.key} waiting={!!turnPending}/></td></tr>
+          </Fragment>:rendered;
+        }}/>
     </div>
   </div>;
 }
