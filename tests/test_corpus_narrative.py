@@ -282,3 +282,35 @@ def test_destruction_requires_a_recent_participant():
 def test_explicit_final_blow_on_same_target_can_cross_passage_and_scene():
     end = row(1, "delivers final blow", scene="river", line="3.1")
     assert construct([row(0, "fought in brawl"), end])[0]["members"] == ["id-0", "id-1"]
+
+
+@pytest.mark.parametrize(
+    "predicate, text, modality, expected",
+    [
+        ("tries", "The lock holds.", "attempt and result", "modality"),
+        ("sees", "Only smoke remains.", "observed aftermath", "modality"),
+        ("changes", "She becomes invisible.", "completed", "wording"),
+        ("slips past", "The door opens.", "completed", "wording"),
+        ("guides", "Everyone clears the gap.", "completed", "wording"),
+        ("casts", "They all cast Pass Without a Trace.", "completed", None),
+        ("plays", "The band begins playing.", "completed", None),
+        ("shoots", "An arrow passes through.", "attack", None),
+        ("works", "The group clears the table.", "completed", None),
+        ("turns", "Into the mist.", "completed", None),
+        ("agrees", "He becomes invisible.", "completed", None),
+    ],
+)
+def test_reading_cues_keep_existing_highlights_and_qualification(
+    predicate, text, modality, expected
+):
+    from graph_memory.extraction.corpus_reader.narrative_view import _development
+
+    b = row(1, predicate)
+    b.record.update(kind="event", text=text, modality=modality, change="new")
+    before = dict(b.record)
+    assert _development(b).get("development") == expected
+    assert b.record == before
+    b.record["change"] = "unresolved"
+    assert _development(b) == {"development": "unresolved"}
+    b.record["kind"] = "link"
+    assert not _development(b)
