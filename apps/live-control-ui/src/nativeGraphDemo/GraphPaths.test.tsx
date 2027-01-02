@@ -425,3 +425,29 @@ it("shows qualified actions once beside the collapsed scene, preserving inspecti
   fireEvent.click(within(list).getByRole("button",{name:"Inspect evidence ↗"}));
   expect(inspect).toHaveBeenCalledWith("1");
 });
+
+it("opens a direct session without reading the canvas and rejects newer inspection results",async()=>{
+  const {DirectSessions}=await import("./DirectSessions");
+  const scope={managed_world_id:"managed",native_world_id:"n",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claims:Paths["claims"]=[{id:"claim",session:1,kind:"event",roles:[["role","actor",0]],
+    standing:"reported",predicate:"arrives",modality:"completed",category:null,uncertainty:null}];
+  const session={campaign:"c1",session:1,source:"source",links:[],segments:[{id:"s",members:["claim"],actions:[],
+    activity:"scene",activities:[],highlights:[],reason:"single"}],positions:{claim:{line:1,index:0,order:"",scene:"River"}}};
+  const api={readGraph:vi.fn(),readSessions:vi.fn().mockResolvedValue({scope,labels:new Map([["claim","Arrives"],["role","Scout"]]),
+    paths:{claims,groups:[],related:[],narrative:{sessions:[session],unplaced:0}}}),
+    inspectCurrentNode:vi.fn().mockResolvedValue({scope:{...scope,revision_id:"later"}})};
+  const old=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
+  Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(){this.open=true;}});
+  try{
+    render(<DirectSessions api={api as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+      world="managed" title="Managed" scope="owner"/>);
+    fireEvent.click(await screen.findByText("River"));
+    fireEvent.click(screen.getByRole("button",{name:"Inspect claim ↗"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable");
+    expect(api.readGraph).not.toHaveBeenCalled();
+    expect(api.inspectCurrentNode).toHaveBeenCalledWith("claim",expect.any(AbortSignal));
+  }finally{
+    if(old)Object.defineProperty(HTMLDialogElement.prototype,"showModal",old);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
+  }
+});
