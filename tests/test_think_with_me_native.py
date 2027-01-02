@@ -85,8 +85,10 @@ def readback(monkeypatch):
     monkeypatch.setattr(
         native.corpus, "prepare_native_source_context", lambda **kw: prepared
     )
+    prepared.admitted_source_metadata = [Row(evidence_ref_ids=(m.evidence_ref_id,)) for m in members]
     monkeypatch.setattr(
-        native.corpus, "capture_native_sources", lambda **kw: Row(members=members)
+        native.corpus, "open_native_corpus_member",
+        lambda context, ref: (members[int(ref)], members[int(ref)].body),
     )
     monkeypatch.setattr(
         native.corpus, "read_native_corpus_member", lambda **kw: kw["member"].body
@@ -143,3 +145,20 @@ def test_writable_core_stops_before_source_access(monkeypatch):
     )
     with pytest.raises(ValueError, match="writable login"):
         native.verify({}, {}, {"world": "world"}, {}, None)
+
+
+def test_fixture_rejects_unexpected_admission_before_read(readback, monkeypatch):
+    verify, _, _, prepared = readback
+    prepared.admitted_source_metadata.append(Row(evidence_ref_ids=("extra",)))
+    monkeypatch.setattr(native.corpus, "open_native_corpus_member", lambda *_: pytest.fail("Unexpected read"))
+    with pytest.raises(ValueError, match="fixture inventory"):
+        verify()
+
+
+@pytest.mark.parametrize("refs", [(("0", "1"), ("extra",)), (("0",), ("0",))])
+def test_fixture_requires_one_receipt_per_source_before_read(readback, monkeypatch, refs):
+    verify, _, _, prepared = readback
+    prepared.admitted_source_metadata = [Row(evidence_ref_ids=row) for row in refs]
+    monkeypatch.setattr(native.corpus, "open_native_corpus_member", lambda *_: pytest.fail("Unexpected read"))
+    with pytest.raises(ValueError, match="fixture inventory"):
+        verify()

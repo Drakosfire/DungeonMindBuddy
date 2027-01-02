@@ -62,6 +62,33 @@ def _check_search(capture):
     return {c.source.revision.source_revision_id: c.catalog_sha256 for c in catalogs}
 
 
+def fixture_capture(prepared, references):
+    """Inspect only explicitly seeded receipts, outside conversation discovery."""
+    from application_state.agent_conversation.native_corpus import NativeCorpusCapture
+
+    refs = tuple(references)
+    inventory = prepared.admitted_source_metadata
+    requested = set(refs)
+    matches = [requested.intersection(item.evidence_ref_ids) for item in inventory]
+    if (len(requested) != len(refs) or len(inventory) != len(refs)
+            or any(len(match) != 1 for match in matches)
+            or set().union(*matches) != requested):
+        raise ValueError("Native admission differs from fixture inventory")
+    bodies = {}
+    members = []
+    for ref in refs:
+        opened = corpus.open_native_corpus_member(prepared, ref)
+        if opened is None:
+            raise ValueError("Native fixture source unavailable")
+        member, text = opened
+        pair = member.artifact.source_artifact_id, member.revision.source_revision_id
+        if member.evidence_ref_id != ref or pair in bodies:
+            raise ValueError("Native admission differs from fixture receipt")
+        members.append(member)
+        bodies[pair] = text
+    return NativeCorpusCapture(prepared.authority, tuple(members), bodies, 0)
+
+
 def verify(app, core, record, receipts, principal):
     """Require exact native search hits and independently reopened passage bytes."""
     require_read_only_core(_bind(app, core, record))
@@ -69,9 +96,7 @@ def verify(app, core, record, receipts, principal):
     prepared = corpus.prepare_native_source_context(
         managed_world_id=world, principal=principal
     )
-    capture = corpus.capture_native_sources(
-        managed_world_id=world, principal=principal, prepared=prepared
-    )
+    capture = fixture_capture(prepared, (row["evidence_ref_id"] for row in receipts.values()))
     catalogs = _check_search(capture)
     by_id = {m.evidence_ref_id: m for m in capture.members}
     if set(receipts) != set(fixture.SOURCES):
