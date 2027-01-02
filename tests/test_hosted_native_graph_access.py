@@ -10376,6 +10376,7 @@ def test_graph_owner_views_negotiate_lossless_gzip(hosted, monkeypatch, route):
     assert identity.json()["narrative"] == {"summary": summary}
     assert "no-store" in identity.headers["cache-control"]
     assert "content-encoding" not in identity.headers
+    assert "x-buddy-sessions-view" not in identity.headers
 
     for encodings in ("br, GZip", "*;q=0.5", "gzip;q=0.6, identity;q=0.4"):
         compressed = read(encodings)
@@ -10861,15 +10862,58 @@ def test_graph_complete_view_reuse_checks_current_inputs_and_evidence(hosted, mo
         assert reply.status_code == 200, reply.text
         return reply.json()
 
-    first = current()
-    assert current() == first
+    name = "X-Buddy-Sessions-View"
+    initial_reply = hosted.client.post("sessions", json=body)
+    first = initial_reply.json()
+    validator = initial_reply.headers[name]
+    headers = {name: validator}
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "deepcopy", Mock(side_effect=AssertionError("revalidation copied the body")))
+        confirmed = hosted.client.post("sessions", json=body, headers=headers)
+    assert confirmed.status_code == 204 and confirmed.content == b""
+    assert confirmed.headers[name] == validator
+    assert "no-store" in confirmed.headers["cache-control"]
+    assert name.lower() in confirmed.headers["vary"].lower()
+    for offered in ({}, {name: "unknown"}, {name: validator, name.lower(): validator}):
+        full = hosted.client.post("sessions", json=body, headers=offered)
+        assert full.status_code == 200 and full.json() == first
+        assert full.headers[name] == validator
     assert reopen.call_count == facets.call_count == 1
-    assert hosted.client.post("sessions", json=body, session="other-session").status_code == 403
+    stranger = hosted.client.post("sessions", json=body, session="other-session", headers=headers)
+    assert stranger.status_code == 403 and name not in stranger.headers
+
+    # Changes after catalogue selection must also fence a bodyless response.
+    def lose_source(*args):
+        context.head = replace(initial, source_epoch=2)
+        return check_current(*args)
+
+    check_current = service._assert_current_record_view
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_assert_current_record_view", lose_source)
+        patch.setattr(service, "record_source_release_is_current", lambda *_, **_kwargs: False)
+        denied = hosted.client.post("sessions", json=body, headers=headers)
+        assert denied.status_code == 409 and name not in denied.headers
+    context.head = initial
+
+    def lose_owner(*args):
+        check_current(*args)
+        hosted.records["managed"] = original.model_copy(update={"owner_subject": OTHER_OWNER})
+
+    original = hosted.records["managed"]
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_assert_current_record_view", lose_owner)
+            denied = hosted.client.post("sessions", json=body, headers=headers)
+            assert denied.status_code == 403 and name not in denied.headers
+    finally:
+        hosted.records["managed"] = original
     assert reopen.call_count == 1
 
     # An exact current type change may leave the Core and App support pins equal.
     types["role"] = "creature"
-    updated = current()
+    changed = hosted.client.post("sessions", json=body, headers=headers)
+    assert changed.status_code == 200 and changed.headers[name] != validator
+    updated = changed.json()
     assert updated["claims"][0]["reviewed_facets"] == [["role", "creature"]]
     assert current() == updated
     assert reopen.call_count == 2

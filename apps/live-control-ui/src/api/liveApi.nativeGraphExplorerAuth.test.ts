@@ -2790,3 +2790,24 @@ it("negotiates recent Connections only on hosted Sessions with one exact header"
     expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).has(name)).toBe(false);
   }
 });
+
+it("forwards a single exact Sessions validator only on hosted Sessions", async () => {
+  const transport = await setup();
+  hostedOrigin();
+  const path = "/api/live/native-graph-explorer/sessions";
+  const name = "X-Buddy-Sessions-View";
+  const validator = "a".repeat(32);
+  const body = JSON.stringify({ managed_world_id: "managed-a" });
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    new Response(null, {status: 204, headers: {[name]: validator}}));
+  for (const [target, headers, expected] of [
+    [path, {[name]: validator}, validator],
+    [path, {[name]: "malformed"}, null],
+    [path, {[name]: validator,[name.toLowerCase()]: validator}, null],
+    [path, [[name,validator],[name,validator]], null],
+    ["/api/live/native-graph-explorer/graph", {[name]: validator}, null],
+  ] as [string,HeadersInit,string|null][]) {
+    await transport.authenticatedApiFetch(target, {method: "POST", body, headers});
+    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get(name)).toBe(expected);
+  }
+});

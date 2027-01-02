@@ -304,6 +304,9 @@ def graph_paths(
     return _graph_view_response(result, request)
 
 
+_SESSIONS_VIEW_HEADER = "X-Buddy-Sessions-View"
+
+
 @router.post("/sessions")
 def graph_sessions(
     body: NativeGraphExplorerWorldRequest,
@@ -312,10 +315,22 @@ def graph_sessions(
 ):
     from ..services.native_graph_paths import read_sessions
 
-    read = partial(read_sessions, allow_preview=request.headers.getlist("x-buddy-connections-preview") == ["1"])
+    validators = request.headers.getlist(_SESSIONS_VIEW_HEADER)
+    validator = validators[0] if len(validators) == 1 and re.fullmatch(r"[0-9a-f]{32}", validators[0]) else None
+    read = partial(
+        read_sessions, allow_preview=request.headers.getlist("x-buddy-connections-preview") == ["1"],
+        validator=validator,
+    )
     result = _call(read, body, principal, service_guards_read=True)
-    response = _graph_view_response(result, request)
+    response = (
+        Response(status_code=204, headers={"Cache-Control": "private, no-store"})
+        if result.body is None
+        else _graph_view_response(result.body, request)
+    )
+    if result.validator is not None:
+        response.headers[_SESSIONS_VIEW_HEADER] = result.validator
     response.headers.add_vary_header("X-Buddy-Connections-Preview")
+    response.headers.add_vary_header(_SESSIONS_VIEW_HEADER)
     return response
 
 
