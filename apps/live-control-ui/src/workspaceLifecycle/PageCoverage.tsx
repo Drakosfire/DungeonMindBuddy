@@ -70,6 +70,21 @@ function Result({ report, entries }: { report: Coverage; entries: Entry[] }) {
         </p>;
       })}
     </details>
+    <details>
+      <summary>Compare revision hashes</summary>
+      <p>Compare SHA-256 values for the same page ID. Matching text can still have gaps in search coverage.</p>
+      {documents.map(row => (
+        <p key={row.document_id}>
+          <strong>{names.get(row.document_id) ?? "Page"} · Revision {row.revision}</strong>
+          <br />Page ID <code>{row.document_id}</code>
+          <br />Saved <code>{row.sha256 || "Hash unavailable"}</code>
+          {row.current.length === 0 && <><br />{catalog.catalog_complete ? "No current Core link" : "No current link in this partial catalog"}</>}
+          {row.current.map(i => (
+            <span key={i}><br />Core {row.sha256 ? (catalog.sources[i].sha256 === row.sha256 ? "matches" : "differs") : "hash"} <code>{catalog.sources[i].sha256}</code></span>
+          ))}
+        </p>
+      ))}
+    </details>
     <button type="button" onClick={download}>Download private report</button>
   </>;
 }

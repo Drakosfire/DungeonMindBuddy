@@ -931,9 +931,13 @@ it("checks coverage on demand and withholds a different World's report", async (
   expect(screen.getByText(/partial catalog/)).toBeVisible();
   fireEvent.click(screen.getByText(/Page details/));
   expect(screen.getByText(/Whole page only/)).toBeVisible();
+  fireEvent.click(screen.getByText("Compare revision hashes"));
+  expect(screen.getAllByText("same")).toHaveLength(2);
+  expect(screen.getByText(/Core matches/)).toBeVisible();
   await click("Recheck page coverage");
   expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
   expect(screen.queryByText(/Download private report/)).toBeNull();
+  expect(screen.queryByText("Compare revision hashes")).toBeNull();
 });
 
 it("counts only matching source bytes and rejects malformed coverage", async () => {
@@ -956,4 +960,28 @@ it("counts only matching source bytes and rejects malformed coverage", async () 
     expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
     expect(screen.queryByText(/Download private report/)).toBeNull();
   }
+});
+
+it.each([true,false])("separates saved and linked hashes with complete catalog %s", async complete => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce(page as never);
+  vi.mocked(api.apiFetch).mockResolvedValueOnce({
+    schema:"dmb_document_coverage_v1", scope:{managed_world_id:"w"},
+    catalog:{catalog_complete:complete, sources:["first","second","unlinked"].map(sha256 => ({sha256,passage_refs:0}))},
+    unlinked:[2], documents:[
+      {document_id:"page-one", revision:3, sha256:"original", current:[1,0], issues:["duplicate_current"]},
+      {document_id:"page-two", revision:1, sha256:null, current:[], issues:["no_saved_digest"]},
+    ],
+  });
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await click("Check page coverage");
+  const summary = await screen.findByText("Compare revision hashes");
+  expect(summary.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  const rows = summary.parentElement!.querySelectorAll("code");
+  expect(Array.from(rows, row => row.textContent)).toEqual([
+    "page-one", "original", "second", "first", "page-two", "Hash unavailable",
+  ]);
+  expect(screen.getAllByText(/Core differs/)).toHaveLength(2);
+  expect(screen.getByText(complete ? /No current Core link/ : /No current link in this partial catalog/)).toBeVisible();
 });
