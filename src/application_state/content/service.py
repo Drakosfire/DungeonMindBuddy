@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
+from psycopg import Connection
 from pydantic import BaseModel
 
 from application_state.content import page_presentation as presentation
@@ -213,9 +215,9 @@ def create_runbook(
     )
 
 
-def get_content_optional(document_id: str) -> WorkObject | None:
+def get_content_optional(document_id: str, *, connection: Connection | None = None) -> WorkObject | None:
     work_object_id = _require_uuid(document_id)
-    with checked_unit_of_work() as conn:
+    with (checked_unit_of_work() if connection is None else nullcontext(connection)) as conn:
         obj = repo.get_work_object(conn, work_object_id)
         return None if obj is None else _require_kind(obj, None)
 
@@ -525,8 +527,9 @@ def _autosave_in_connection(
 def _autosave(
     document_id: str, markdown: str, *, kind: AdmittedKind,
     expected_revision: int | None = None, expected_world_id: str | None = None,
+    connection: Connection | None = None,
 ) -> WorkObject:
-    with checked_unit_of_work() as conn:
+    with (checked_unit_of_work() if connection is None else nullcontext(connection)) as conn:
         return _autosave_in_connection(conn, document_id, markdown, kind=kind,
                                       expected_revision=expected_revision,
                                       expected_world_id=expected_world_id)
@@ -538,13 +541,16 @@ def autosave_plan(
     *,
     expected_revision: int | None = None,
     expected_world_id: str | None = None,
+    connection: Connection | None = None,
 ) -> WorkObject:
+    """Persist a Plan draft, optionally in a caller-owned checked transaction."""
     return _autosave(
         document_id,
         markdown,
         kind="plan",
         expected_revision=expected_revision,
         expected_world_id=expected_world_id,
+        connection=connection,
     )
 
 
@@ -716,8 +722,9 @@ def _commit(
     plan_presentation=presentation.UNSET,
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_commit: Callable | None = None,
+    connection: Connection | None = None,
 ) -> tuple[WorkObject, WorkRevision]:
-    with checked_unit_of_work() as conn:
+    with (checked_unit_of_work() if connection is None else nullcontext(connection)) as conn:
         return _commit_in_connection(
             conn, document_id, markdown, kind=kind,
             expected_revision=expected_revision,
@@ -738,8 +745,9 @@ def commit_plan(
     page_presentation=presentation.UNSET,
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_commit: Callable | None = None,
+    connection: Connection | None = None,
 ) -> tuple[WorkObject, WorkRevision]:
-    """Commit Markdown and an explicit presentation to one World Plan revision."""
+    """Commit a World Plan, optionally in a caller-owned checked transaction."""
     return _commit(
         document_id,
         markdown,
@@ -750,6 +758,7 @@ def commit_plan(
         plan_presentation=page_presentation,
         authorize_world=authorize_world,
         authorize_commit=authorize_commit,
+        connection=connection,
     )
 
 
