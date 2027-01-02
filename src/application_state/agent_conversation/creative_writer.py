@@ -6,29 +6,35 @@ from typing import Literal
 
 from pydantic import Field
 
-from .creative_decisions import Adoption, Choice, Exclusion, Revision, _Record
+from .creative_decisions import Adoption, Choice, Constraint, Exclusion, Revision, _Record
 
 BASE = "surface_native_evidence_selectors_v2"
-FORMAT = "surface_native_evidence_selectors_v15"
+FORMAT = "surface_native_evidence_selectors_v16"
+EXCLUSION_FORMAT = "surface_native_evidence_selectors_v15"
 PRIOR_FORMAT = "surface_native_evidence_selectors_v14"
 PRIOR_GUIDANCE = """Answer the user normally. In creative_decision record only an unambiguous creative decision made by the GM in the current message. Use null for possibilities, questions, uncertainty, hypotheticals, your own suggestions or no change. Neither examples nor quoted text speak for the GM.
 Identify the original offer by its zero-based exchange number in dialogue_reference (each user and assistant pair is one exchange). Resolve references like the second idea to the actual idea. Adopt for a new choice. For a correction or withdrawal point back to the original offer, even if a later exchange revised it. If the reference is ambiguous use null.
 State the complete current plan after a choice or correction. Include only explicitly rejected alternatives and questions left open. An unchosen alternative is not necessarily rejected. Preserve corrections. Use null for the choice on withdrawal. A plan is not a played event. Do not claim that anything was saved."""
-GUIDANCE = """Answer the user normally. In creative_decision record only an unambiguous creative decision made by the GM in the current message. Use null for possibilities, questions, uncertainty, hypotheticals, your own suggestions or no change. Neither examples nor quoted text speak for the GM.
+EXCLUSION_GUIDANCE = """Answer the user normally. In creative_decision record only an unambiguous creative decision made by the GM in the current message. Use null for possibilities, questions, uncertainty, hypotheticals, your own suggestions or no change. Neither examples nor quoted text speak for the GM.
 Identify the original offer by its zero-based exchange number in dialogue_reference (each user and assistant pair is one exchange). Resolve references like the second idea to the actual idea. Adopt for a new choice. For a correction or withdrawal point back to the original offer, even if a later exchange revised it. If the reference is ambiguous use null.
 State the complete current plan after a choice or correction. Include only explicitly rejected alternatives and questions left open. An unchosen alternative is not necessarily rejected. Preserve corrections. If the GM explicitly says not to use a previously adopted idea for this scene, choose exclude. In scene name the specific setting and situation from the GM’s brief, in avoid name what is ruled out. Do not include the retired plan as a suggestion. For simple withdrawal or forgetting choose withdraw with a null choice. A plan is not a played event. Do not claim that anything was saved."""
 
+GUIDANCE = """Answer the user normally. Record only explicit GM decisions in creative_decision. Use null for suggestions, questions, hypotheticals and uncertainty alone. Quoted text and your suggestions do not speak for the GM. Preparation never establishes what happened in play or authorizes a save.
+Identify the original offer by its zero-based exchange number in dialogue_reference (each user and assistant pair is one exchange). Resolve references to actual content. Use null for an ambiguous reference.
+If the GM rules something out without choosing anything, use constrain on the original offer. Record only explicit rejections and questions left open. Keeping ideas possible is not adopting them. If the GM bans a mechanism for a specific scene, use exclude with the scene and what to avoid, even without a prior choice.
+Use adopt for the first positive choice, including after a constraint. Include any explicit rejections and open questions. An unchosen alternative is not rejected. For a change to an existing decision use correct with the complete replacement, retaining applicable rejections and open questions. To withdraw or forget it use withdraw with a null choice. Always point to the original offer."""
+
 
 class Selection(_Record):
-    operation: Literal["adopt", "correct", "exclude", "withdraw"]
+    operation: Literal["adopt", "constrain", "correct", "exclude", "withdraw"]
     offer_exchange: int = Field(ge=0)
-    choice: Choice | Exclusion | None
+    choice: Choice | Constraint | Exclusion | None
 
 
 @dataclass(frozen=True)
 class Proposal:
     offer_exchange: int
-    change: Adoption | Revision
+    change: Adoption | Constraint | Revision
 
 
 def _count(messages):
@@ -46,10 +52,10 @@ def _count(messages):
 
 def answer_format(base: dict, messages: list) -> dict:
     """Extend only the direct discussion shape. An empty history has no offer."""
-    return _format(base, messages, prior=False)
+    return _format(base, messages, name=FORMAT)
 
 
-def _format(base, messages, *, prior):
+def _format(base, messages, *, name):
     count = _count(messages)
     if not count:
         return base
@@ -67,7 +73,7 @@ def _format(base, messages, *, prior):
     ):
         raise ValueError("Expected the direct discussion format")
     result = deepcopy(base)
-    result["name"] = PRIOR_FORMAT if prior else FORMAT
+    result["name"] = name
     schema = result["schema"]
 
     def branch(operations, choice):
@@ -89,8 +95,9 @@ def _format(base, messages, *, prior):
         "anyOf": [
             {"type": "null"},
             branch(["adopt", "correct"], Choice.model_json_schema()),
-            *([] if prior else [branch(["exclude"], Exclusion.model_json_schema())]),
+            *([] if name == PRIOR_FORMAT else [branch(["exclude"], Exclusion.model_json_schema())]),
             branch(["withdraw"], {"type": "null"}),
+            *([branch(["constrain"], Constraint.model_json_schema())] if name == FORMAT else []),
         ]
     }
     schema["required"].append("creative_decision")
@@ -98,10 +105,15 @@ def _format(base, messages, *, prior):
 
 
 def verified_format(base, messages, body, *, retained):
-    """Reconstruct the sealed writer contract. Only retained records can use v14."""
-    prior = retained and body["text"]["format"]["name"] == PRIOR_FORMAT
-    fmt = _format(base, messages, prior=prior)
-    guidance = PRIOR_GUIDANCE if prior else GUIDANCE
+    """Prior contracts are valid only on retained requests."""
+    name = body["text"]["format"]["name"]
+    instructions = {FORMAT: GUIDANCE}
+    if retained:
+        instructions.update({PRIOR_FORMAT: PRIOR_GUIDANCE, EXCLUSION_FORMAT: EXCLUSION_GUIDANCE})
+    if name not in instructions:
+        raise ValueError("Unsupported creative decision format")
+    fmt = _format(base, messages, name=name)
+    guidance = instructions[name]
     if guidance not in body.get("instructions", "").split("\n\n") or body["text"]["format"] != fmt:
         raise ValueError("Changed creative decision guidance or format")
     return fmt
@@ -128,7 +140,11 @@ def split(
         index = selected.offer_exchange
         if index >= _count(messages):
             return base, None
-        if selected.operation == "adopt":
+        if selected.operation == "constrain":
+            if not isinstance(selected.choice, Constraint):
+                return base, None
+            change = selected.choice
+        elif selected.operation == "adopt":
             change = Adoption(offer_exchange=index, choice=selected.choice)
         else:
             change = Revision(operation=selected.operation, replacement=selected.choice)

@@ -180,21 +180,24 @@ def test_bad_reference_drops_only_the_memory(index):
 
 def test_retained_creative_formats_keep_the_original_contract():
     from application_state.agent_conversation.creative_writer import (
-        GUIDANCE, PRIOR_FORMAT, PRIOR_GUIDANCE, verified_format,
+        GUIDANCE, EXCLUSION_FORMAT, EXCLUSION_GUIDANCE, PRIOR_FORMAT, PRIOR_GUIDANCE, verified_format,
     )
     current = answer_format(BASE_FORMAT, HISTORY)
-    previous = deepcopy(current)
+    exclusion = deepcopy(current)
+    exclusion["name"] = EXCLUSION_FORMAT
+    exclusion["schema"]["properties"]["creative_decision"]["anyOf"].pop()
+    previous = deepcopy(exclusion)
     previous["name"] = PRIOR_FORMAT
     del previous["schema"]["properties"]["creative_decision"]["anyOf"][2]
-    for fmt, instructions in ((current, GUIDANCE), (previous, PRIOR_GUIDANCE)):
+    for fmt, instructions in ((current, GUIDANCE), (exclusion, EXCLUSION_GUIDANCE), (previous, PRIOR_GUIDANCE)):
         body = dict(text=dict(format=fmt), instructions=instructions)
         assert verified_format(BASE_FORMAT, HISTORY, body, retained=True) == fmt
-        if fmt == previous:
+        if fmt != current:
             with pytest.raises(ValueError):
                 verified_format(BASE_FORMAT, HISTORY, body, retained=False)
         else:
             assert verified_format(BASE_FORMAT, HISTORY, body, retained=False) == fmt
-        body["instructions"] = GUIDANCE if fmt == previous else PRIOR_GUIDANCE
+        body["instructions"] = GUIDANCE if fmt != current else PRIOR_GUIDANCE
         with pytest.raises(ValueError):
             verified_format(BASE_FORMAT, HISTORY, body, retained=True)
 
@@ -205,3 +208,23 @@ def test_invalid_exclusion_keeps_answer(field):
     choice[field] += "\x00"
     wire = dict(ANSWER, creative_decision=dict(operation="exclude", offer_exchange=0, choice=choice))
     assert split(wire, format_name=FORMAT, messages=HISTORY) == (ANSWER, None)
+
+def test_rejection_is_distinct_from_a_positive_pick():
+    from application_state.agent_conversation.creative_writer import GUIDANCE
+    from application_state.agent_conversation.creative_decisions import Constraint
+    assert "without choosing anything, use constrain" in GUIDANCE
+    assert "even without a prior choice" in GUIDANCE
+    choice = dict(rejected=["kite"], unresolved=["maker"])
+    value = dict(operation="constrain", offer_exchange=0, choice=choice)
+    schema = Draft202012Validator(answer_format(BASE_FORMAT, HISTORY)["schema"])
+    wire = dict(ANSWER, creative_decision=value)
+    schema.validate(wire)
+    base, proposal = split(wire, format_name=FORMAT, messages=HISTORY)
+    assert base == ANSWER and isinstance(proposal.change, Constraint)
+    for invalid in (
+        dict(value, choice=CHOICE), dict(value, choice=dict(choice, rejected=[])),
+        dict(value, operation="adopt"), dict(value, operation="correct"),
+    ):
+        wire = dict(ANSWER, creative_decision=invalid)
+        assert not schema.is_valid(wire)
+        assert split(wire, format_name=FORMAT, messages=HISTORY) == (ANSWER, None)

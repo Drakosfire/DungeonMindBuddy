@@ -58,6 +58,20 @@ class Choice(_Record):
         return self
 
 
+class Constraint(_Record):
+    """Explicit rejection without any positive choice."""
+
+    rejected: tuple[Text, ...] = Field(min_length=1)
+    unresolved: tuple[Text, ...]
+
+    @model_validator(mode="after")
+    def distinct(self):
+        values = (*self.rejected, *self.unresolved)
+        if any("\x00" in value for value in values) or len(set(values)) != len(values):
+            raise ValueError("Invalid or duplicate creative constraint")
+        return self
+
+
 class Adoption(_Record):
     """The offer index addresses the actual ordered exchanges supplied for this decision."""
 
@@ -93,23 +107,16 @@ class Revision(_Record):
 
 
 class Decision(_Record):
-    # Host-only. A GM may narrow an offer before choosing a proposal.
-    # An ordinary adoption must never be replaced by another adoption.
-    initial_constraint: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
     version: Literal["creative_decision_v1"] = "creative_decision_v1"
     sources: tuple[Source, ...] = Field(min_length=2)
-    choice: Choice | Exclusion | None
+    choice: Choice | Exclusion | Constraint | None
 
     @model_validator(mode="after")
     def lineage(self):
-        if self.initial_constraint:
-            if len(self.sources) != 2 or not (
-                isinstance(self.choice, Exclusion)
-                or isinstance(self.choice, Choice) and self.choice.rejected
-            ):
-                raise ValueError("An initial constraint requires an explicit rejection")
-        elif len(self.sources) == 2 and not isinstance(self.choice, Choice):
-            raise ValueError("An adoption needs a choice")
+        if len(self.sources) == 2 and self.choice is None:
+            raise ValueError("A decision cannot begin with withdrawal")
+        if isinstance(self.choice, Constraint) and len(self.sources) != 2:
+            raise ValueError("A first constraint must name its original offer")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):
             raise ValueError("Creative decision crossed scopes")
@@ -168,18 +175,10 @@ def adopt(offers: tuple[Source, ...], gm: Source, selection: Adoption) -> Decisi
     )
 
 
-def first_constraint(offer: Source, gm: Source, change: Revision) -> Decision | None:
-    """A GM can rule something out before settling on any proposal."""
-    choice = change.replacement
-    if choice is None or (isinstance(choice, Choice) and not choice.rejected):
-        return None
-    return Decision(sources=(offer, gm), choice=choice, initial_constraint=True)
-
-
 def pick_after_constraint(current: Decision, offer: Source, pick: Choice) -> Revision | None:
     """Advance the same offer once. Only an explicit correction can lift a veto."""
     prior = current.choice
-    if not current.initial_constraint or current.sources[0] != offer or not isinstance(prior, Choice):
+    if current.sources[0] != offer or not isinstance(prior, Constraint):
         return None
     combined = Choice(
         adopted=pick.adopted,
@@ -215,6 +214,8 @@ def writer_reference(
         or current.sources != authorized_sources
     ):
         return None
+    if isinstance(current.choice, Constraint):
+        return {"kind": "gm_creative_constraint", **current.choice.model_dump(mode="json")}
     if isinstance(current.choice, Exclusion):
         return {"kind": "gm_scene_exclusion", **current.choice.model_dump(mode="json")}
     return {"kind": "gm_creative_choice", **current.choice.model_dump(mode="json")}

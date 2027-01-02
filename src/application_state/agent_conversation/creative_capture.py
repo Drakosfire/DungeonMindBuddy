@@ -10,7 +10,7 @@ from application_state.errors import (
 )
 
 from . import creative_store as store, repository
-from .creative_decisions import Adoption, Scope, adopt, first_constraint, pick_after_constraint
+from .creative_decisions import Adoption, Constraint, Decision, Revision, Scope, adopt, pick_after_constraint
 from .creative_writer import FORMAT, split
 from .dialogue_projection import completed_pair, dialogue_messages, prior_base
 from .native_statement_input import digest
@@ -142,10 +142,12 @@ def _record(conn, turn, scope, proof):
     """,
         (scope.world, offer.turn, offer.turn),
     ).fetchall()
-    if not lineages and not isinstance(change, Adoption):
-        constraint = first_constraint(offer, gm, change)
-        if constraint is not None:
-            store.save(conn, scope, constraint, authorize)
+    if isinstance(change, Constraint) or (
+        not lineages and isinstance(change, Revision) and change.operation == "exclude"
+    ):
+        if not lineages:
+            choice = change if isinstance(change, Constraint) else change.replacement
+            store.save(conn, scope, Decision(sources=(offer, gm), choice=choice), authorize)
         return
     if len(lineages) != 1:
         return

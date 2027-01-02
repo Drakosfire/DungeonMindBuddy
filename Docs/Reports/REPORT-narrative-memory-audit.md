@@ -136,15 +136,17 @@ The host must verify the original request, retain raw responses, validate the or
 ### Rejecting a suggestion before choosing one
 
 A GM may reject part of an offer before deciding what to use. If the selected
-exchange has no decision history, a typed correction with explicit rejections
+exchange has no decision history, a typed constraint with explicit rejections
 or an explicit scene exclusion may establish the first constraint. Withdrawal
 and corrections without rejections cannot start a record. No transcript parsing
 or extra model request is involved.
 
-The stored initial_constraint marker belongs to the host. Existing records
-omit it. The first subsequent adoption on that exact offer may replace the
-tentative proposal while retaining explicit rejections and open questions
-in order. This consumes the marker. A scene exclusion retains its scene scope
+The v16 writer can select constrain with only rejected alternatives and open
+questions. The private writer reference has no adopted field. A positive
+choice must use adopt. Corrections still require a prior decision. Replays
+of sealed v14 and v15 inputs retain their formats and guidance. The first
+subsequent adoption on the same offer retains explicit rejections and open
+questions in order. A scene exclusion retains its scene scope
 and requires an explicit revision to replace it. Ambiguity, withdrawal and
 inaccessible sources cannot authorize a new version of the same decision.
 

@@ -203,7 +203,9 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
-                if case in ("exclude", "first_exclusion"):
+                if case == "first_rejection":
+                    assert work["creative_reference"] == dict(kind="gm_creative_constraint", **expected)
+                elif case in ("exclude", "first_exclusion"):
                     assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
                     assert "humming lantern" not in str(payload)
                 else:
@@ -238,12 +240,12 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         send(question, "A crowd gathers.", fresh=True, expected=exclusion)
         return
     if case in ("first_rejection", "later_pick", "drop_constraint", "no_rejection"):
-        constraint = dict(initial, adopted="Lanterns are still a possibility.")
+        constraint = dict(rejected=["bronze kite"], unresolved=["maker"])
         if case == "no_rejection":
-            constraint["rejected"] = []
+            constraint = dict(initial, rejected=[])
         send("Keep lanterns possible. Who made them is open." +
              ("" if case == "no_rejection" else " The kite never existed."),
-             "Still open.", change=("correct", constraint))
+             "Still open.", change=("correct" if case == "no_rejection" else "constrain", constraint))
         expected = None if case == "no_rejection" else constraint
         if case == "drop_constraint":
             send("Forget that.", "Understood.", change=("withdraw", None))

@@ -235,12 +235,15 @@ def test_exchange_order_across_conversations(adopted):
 
 def test_pick_after_a_first_constraint_stays_on_one_offer(adopted):
     offer, gm = adopted.sources
-    assert "initial_constraint" not in adopted.model_dump()
-    constraint = memory.first_constraint(
-        offer, gm, memory.Revision(operation="correct", replacement=CHOICE)
+    constraint = memory.Decision(
+        sources=(offer, gm),
+        choice=memory.Constraint(rejected=CHOICE.rejected, unresolved=CHOICE.unresolved),
     )
     restored = memory.Decision.model_validate_json(constraint.model_dump_json())
-    assert recall(restored) == recall(adopted)
+    assert recall(restored) == dict(
+        kind="gm_creative_constraint", rejected=["Bronze kite"], unresolved=["Maker"]
+    )
+    assert recall(adopted)["adopted"] == "Singing lantern"
     pick = memory.Choice(
         adopted="Copper lantern", rejected=("Bronze kite", "Bell"), unresolved=("Maker",)
     )
@@ -261,11 +264,10 @@ def test_pick_after_a_first_constraint_stays_on_one_offer(adopted):
 
 def test_initial_exclusion_cannot_be_replaced_by_an_adoption(adopted):
     offer, gm = adopted.sources
-    excluded = memory.first_constraint(offer, gm, memory.Revision(
-        operation="exclude", replacement=memory.Exclusion(scene="Market", avoid="Bells")
-    ))
+    excluded = memory.Decision(
+        sources=(offer, gm), choice=memory.Exclusion(scene="Market", avoid="Bells")
+    )
     assert recall(excluded) == dict(kind="gm_scene_exclusion", scene="Market", avoid="Bells")
     assert memory.pick_after_constraint(excluded, offer, CHOICE) is None
-    assert memory.first_constraint(
-        offer, gm, memory.Revision(operation="withdraw", replacement=None)
-    ) is None
+    with pytest.raises(ValueError):
+        memory.Decision(sources=(offer, gm), choice=None)
