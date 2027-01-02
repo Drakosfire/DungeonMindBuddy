@@ -71,7 +71,7 @@ def test_no_evidence_or_non_direct_extension():
         )
 
 
-@pytest.mark.parametrize("operation", ["adopt", "correct", "withdraw", None])
+@pytest.mark.parametrize("operation", ["adopt", "correct", "withdraw", "exclude", None])
 def test_proposal(operation):
     original = deepcopy(BASE_FORMAT)
     out = answer_format(BASE_FORMAT, HISTORY)
@@ -80,7 +80,9 @@ def test_proposal(operation):
         dict(
             operation=operation,
             offer_exchange=0,
-            choice=None if operation == "withdraw" else CHOICE,
+            choice=None if operation == "withdraw" else (
+                dict(scene="harbor festival", avoid="lanterns") if operation == "exclude" else CHOICE
+            ),
         )
         if operation
         else None
@@ -112,6 +114,8 @@ def test_proposal(operation):
         dict(offer_exchange=True),
         dict(operation="save"),
         dict(operation="withdraw"),
+        dict(operation="exclude"),
+        dict(choice=dict(scene="harbor festival", avoid="lanterns")),
         dict(choice=None),
         dict(choice={**CHOICE, "actor": "x"}),
         dict(turn_id="x"),

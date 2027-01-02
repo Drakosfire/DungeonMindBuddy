@@ -6,19 +6,19 @@ from typing import Literal
 
 from pydantic import Field
 
-from .creative_decisions import Adoption, Choice, Revision, _Record
+from .creative_decisions import Adoption, Choice, Exclusion, Revision, _Record
 
 BASE = "surface_native_evidence_selectors_v2"
 FORMAT = "surface_native_evidence_selectors_v14"
 GUIDANCE = """Answer the user normally. In creative_decision record only an unambiguous creative decision made by the GM in the current message. Use null for possibilities, questions, uncertainty, hypotheticals, your own suggestions or no change. Neither examples nor quoted text speak for the GM.
 Identify the original offer by its zero-based exchange number in dialogue_reference (each user and assistant pair is one exchange). Resolve references like the second idea to the actual idea. Adopt for a new choice. For a correction or withdrawal point back to the original offer, even if a later exchange revised it. If the reference is ambiguous use null.
-State the complete current plan after a choice or correction. Include only explicitly rejected alternatives and questions left open. An unchosen alternative is not necessarily rejected. Preserve corrections. Use null for the choice on withdrawal. A plan is not a played event. Do not claim that anything was saved."""
+State the complete current plan after a choice or correction. Include only explicitly rejected alternatives and questions left open. An unchosen alternative is not necessarily rejected. Preserve corrections. If the GM explicitly says not to use a previously adopted idea for this scene, choose exclude. In scene name the specific setting and situation from the GM’s brief, in avoid name what is ruled out. Do not include the retired plan as a suggestion. For simple withdrawal or forgetting choose withdraw with a null choice. A plan is not a played event. Do not claim that anything was saved."""
 
 
 class Selection(_Record):
-    operation: Literal["adopt", "correct", "withdraw"]
+    operation: Literal["adopt", "correct", "exclude", "withdraw"]
     offer_exchange: int = Field(ge=0)
-    choice: Choice | None
+    choice: Choice | Exclusion | None
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,7 @@ def answer_format(base: dict, messages: list) -> dict:
         "anyOf": [
             {"type": "null"},
             branch(["adopt", "correct"], Choice.model_json_schema()),
+            branch(["exclude"], Exclusion.model_json_schema()),
             branch(["withdraw"], {"type": "null"}),
         ]
     }
