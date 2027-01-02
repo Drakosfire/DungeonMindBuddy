@@ -55,9 +55,24 @@ def replay(conn, *, world, native_world, version, current, additions=(), endpoin
         )
 
 
-def replay_at_binding(cur, binding, *, current, endpoints: RoleEndpoints, additions=()):
-    """Read from a checked snapshot. Additions require the binding write lock."""
-    world = binding[0]
+def read_decision_rows(cur, binding):
+    cur.execute(
+        """
+        SELECT identifier, payload FROM ingest.role_decision
+        WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
+        """,
+        binding,
+    )
+    return cur
+
+
+def replay_decision_rows(world, *, current, endpoints: RoleEndpoints, rows):
+    """Resolve decisions already read from the caller's checked snapshot."""
+    result, _ = _resolve_decisions(world, current, endpoints, (), lambda: rows)
+    return result
+
+
+def _resolve_decisions(world, current, endpoints, additions, read_rows):
     current, additions = tuple(current), tuple(additions)
     if any(o.key.role in SPAN_FIELDS for o in current):
         raise ValueError("Mentions require current field evidence")
@@ -65,14 +80,7 @@ def replay_at_binding(cur, binding, *, current, endpoints: RoleEndpoints, additi
         d.occurrence.world != world for d in additions
     ):
         raise ValueError("Foreign world")
-    cur.execute(
-        """
-        SELECT identifier, payload FROM ingest.role_decision
-        WHERE world_id=%s AND native_world_id=%s AND binding_version=%s
-    """,
-        binding,
-    )
-    history = {i: _decision(i, b) for i, b in cur}
+    history = {i: _decision(i, b) for i, b in read_rows()}
     if any(d.occurrence.world != world for d in history.values()):
         raise ValueError("Foreign stored decision")
     sources = endpoints.mentions
@@ -89,7 +97,14 @@ def replay_at_binding(cur, binding, *, current, endpoints: RoleEndpoints, additi
             if d.occurrence not in visible:
                 raise ValueError("Stale occurrence")
             pending[d.identifier] = d
-    result = resolve(current, (*history.values(), *additions))
+    return resolve(current, (*history.values(), *additions)), pending
+
+
+def replay_at_binding(cur, binding, *, current, endpoints: RoleEndpoints, additions=()):
+    """Read from a checked snapshot. Additions require the binding write lock."""
+    result, pending = _resolve_decisions(
+        binding[0], current, endpoints, additions, lambda: read_decision_rows(cur, binding),
+    )
     if pending:
         entries = []
         for identifier, d in pending.items():
