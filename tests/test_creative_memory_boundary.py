@@ -543,3 +543,54 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case, *, r
         forgotten = reader.post(url, json=dict(operation="forget", expected=revoke_revision or latest["revision_sha256"]))
         assert forgotten.status_code == 200
         assert [r.status_code for r in reads()] == [404] * 4
+
+
+def test_hosted_choice_reclaim(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    from tests.hosted_world_discussion import hosted_discussion
+    from tests.test_plan_jev_writer import interrupt_unstarted_writer
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    create_world(name="Managed")
+    with hosted_discussion(monkeypatch) as boundary:
+        for i, message in enumerate(("How should we decorate the harbor festival?", "Keep the lantern.")):
+            def answer(body, response):
+                if i:
+                    response["creative_decision"] = dict(operation="adopt", offer_exchange=0,
+                        choice=dict(adopted="lantern", rejected=[], unresolved=[]))
+                return response
+
+            def inspect(service, world, capture_pointer, post, wire, **_):
+                overrides = dict(conversation_baseline=capture_pointer())
+                continuation = None
+                if i:
+                    token = reply_sink.set(lambda *_: None)
+                    try:
+                        def lose_worker():
+                            try:
+                                asyncio.run(post(overrides=overrides))
+                            except* RuntimeError as error:
+                                # Hosted middleware also reports a missing HTTP response on worker loss.
+                                if any(str(exc) != "No response returned." for exc in error.exceptions):
+                                    raise
+                        lost = interrupt_unstarted_writer(patch, application_state_dsn, lose_worker)
+                    finally:
+                        reply_sink.reset(token)
+                    grant = lost.graph_context_execution.events[-1]
+                    assert grant.pi_direct and not grant.creative_recall and not wire.calls
+                    continuation = dict(conversation_id=str(lost.conversation_id),
+                                        turn_id=str(lost.turn_id), revision=lost.revision)
+                response = asyncio.run(post(stream=True, overrides=overrides, continuation=continuation))
+                assert response.status_code == 200, response.text[-400:]
+                assert len(wire.calls) == 1, response.text[-500:]
+                writer, = wire.calls
+                if i:
+                    assert sha256(writer.content).hexdigest() == grant.envelope_sha256
+                    assert "creative_decision" in json.loads(writer.content)["text"]["format"]["schema"]["properties"]
+                rows = service.list_turns(world, service.get_world_pointer(world).active_conversation_id)
+                assert rows[-1].status == "completed", response.text[-400:]
+
+            with monkeypatch.context() as patch:
+                _world_discussion(application_state_dsn, patch, tmp_path, "workspace", "direct", request,
+                    hosted=boundary, message_override=message, retry_probe=inspect, creative_answer=answer,
+                    writer_segments=[dict(kind="discussion", text="Agreed." if i else "A lantern.")])
