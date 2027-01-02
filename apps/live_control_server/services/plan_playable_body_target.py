@@ -366,7 +366,13 @@ def _option_body(lines: list[str], list_block: _Block, tokens: list[Token], pars
 def selected_playable_source_for_read(
     committed_markdown: str, target: PlayableTarget,
 ) -> str:
-    """Return only the selected canonical source range for read-only consumers.
+    return selected_playable_excerpt(committed_markdown, target)[1]
+
+
+def selected_playable_excerpt(
+    committed_markdown: str, target: PlayableTarget,
+) -> tuple[str, str]:
+    """Return the selected heading and its canonical body from the same parse.
 
     Marker attachment and boundaries are structural. Editing serializer limits
     (link shapes, paragraph count, body size) deliberately do not apply here.
@@ -390,7 +396,7 @@ def selected_playable_source_for_read(
         span = _option_range(tokens, block)
         if span is None:
             raise PlayableBodyTargetError("v2 Option has no unique list item source range.")
-        return "\n".join(lines[span[0]:span[1]])
+        return "", "\n".join(lines[span[0]:span[1]])
 
     boundary = len(lines)
     caption_lines = _table_caption_lines(source)
@@ -407,7 +413,7 @@ def selected_playable_source_for_read(
         if marker.version == "v2" and marker.kind == "choice" and next_marker is not None and next_marker.kind == "option":
             boundary = next_marker.line
             break
-    return "\n".join(lines[block.end:boundary])
+    return _heading_text(tokens, block).strip(), "\n".join(lines[block.end:boundary])
 
 
 def resolve_playable_body_target(
