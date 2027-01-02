@@ -1,3 +1,4 @@
+import {battleBridge} from "./battleBridge";
 import {EarlierEvents} from "./EarlierEvents";
 import {EventReader} from "./EventReader";
 import {SceneTracks} from "./SceneTracks";
@@ -90,17 +91,16 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       : <ol key={ids[0]}>{ids.map(claim)}</ol>);
   }
   function adjacent(s:Chapter,g:Section){
-    if(g.activity!=="combat")return null;
+    if(g.activity!=="combat" && !g.actions.length)return null;
     return sessions.filter(t=>t.campaign===s.campaign&&Math.abs(t.session-s.session)===1).map(t=>{
       const [a,b]=t.session<s.session?[t,s]:[s,t];
-      const last=a.segments.filter(x=>x.activity==="combat").at(-1);
-      const first=b.segments.slice(0,3).find(x=>x.activity==="combat");
-      if(!last||!first||(s===a?last:first).id!==g.id)return null;
-      // Shared citations qualify the pair. Witness IDs carry no narrative ordering.
-      const linked=b.links.some(l=>l.now.some(id=>first.members.includes(id))&&l.earlier.some(id=>last.members.includes(id)));
-      if(!linked)return null;
-      const dest=t===a?last.members.at(-1):first.members[0];
+      const bridge=battleBridge(a,b);
+      if(!bridge || (s===a?bridge.from:bridge.to).id!==g.id)return null;
+      const dest=t===a?bridge.back:bridge.to.members[0];
       if(!dest)return null;
+      if(!bridge.continuation)return <button key={chapterKey(t)} onClick={()=>go(dest)}>
+        {t===a?"Earlier action":"Opening battle"} · Session {t.session} · shared evidence
+      </button>;
       return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · {t===a?"last":"first"} event in group · shared evidence</button>;
     });
   }
