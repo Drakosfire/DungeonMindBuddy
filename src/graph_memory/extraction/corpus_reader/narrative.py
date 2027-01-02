@@ -337,6 +337,69 @@ def combine(left, right, lookup):
     )
 
 
+def _scene_transition(left, right):
+    """A second setting inside one passage needs independent timing support."""
+    if left.passage != right.passage:
+        return False
+    a, b = (x.record["scene"].strip().casefold() for x in (left, right))
+    earlier, later = (x.record["order"].strip().casefold() for x in (left, right))
+    if a == b or earlier == later or {a, b} & {"", "?", "unknown", "unspecified"}:
+        return False
+    if re.match(
+        r"^(?:meanwhile|elsewhere|next (?:day|morning|evening|night)|later in the day)\b",
+        later,
+    ):
+        return True
+    if later == "exit":
+        return True
+    if later.startswith("next ") and later[5:] == b:
+        return True
+    motion = words(
+        r"^(?:enters?|reunites?|heads? to|arrives?|leaves?|travels?|returns? to|departs?|approaches?)",
+        right.verb,
+    )
+    if words(r"^(?:early|late) (?:morning|afternoon|evening|night)", later):
+        return motion
+    if not later.startswith("after "):
+        return False
+
+    # Avoid splitting a room from a more specific label for that same room.
+    def terms(label):
+        return set(re.findall(r"\b[a-z]{4,}\b", label))
+
+    if terms(a) & terms(b):
+        return False
+    phase = later[6:].removeprefix("the ")
+    if words(r"^(?:reacts?|responds?|replies|answers?)", right.verb):
+        return False
+    if motion and len(phase.split()) == 1:
+        return True
+    if phase in terms(a) and phase not in {"group", "party", "them", "this", "that"}:
+        return not (earlier.startswith("after ") and phase in terms(earlier))
+    # The activity can also be the named phase in both timing descriptions.
+    return bool(
+        re.fullmatch(r"\w+ (?:entry|visit|meeting|ceremony|journey)", phase)
+        and earlier.startswith(phase.split()[0] + " ")
+    )
+
+
+def _separate_settings(group, lookup):
+    if group["activity"] == "combat":
+        yield group
+        return
+    beats = [lookup[k] for k in group["members"]]
+    cuts = [
+        i
+        for i, (left, right) in enumerate(pairwise(beats), 1)
+        if _scene_transition(left, right)
+    ]
+    if not cuts:
+        yield group
+        return
+    for start, stop in pairwise([0, *cuts, len(beats)]):
+        yield segment(beats[start:stop], None, "scene and timing change")
+
+
 def construct(beats):
     """Input must belong to a single authorized campaign, session and document."""
     rows = sorted(beats, key=lambda b: b.index)
@@ -378,7 +441,8 @@ def construct(beats):
             )
         groups.append(group)
         start = stop
-    return groups
+    # Split after joining so a later transition cannot undo an earlier join.
+    return [part for group in groups for part in _separate_settings(group, lookup)]
 
 
 def passage_series(segments, positions):

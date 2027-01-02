@@ -314,3 +314,55 @@ def test_reading_cues_keep_existing_highlights_and_qualification(
     assert _development(b) == {"development": "unresolved"}
     b.record["kind"] = "link"
     assert not _development(b)
+
+
+@pytest.mark.parametrize(
+    "order,scene,verb",
+    [
+        ("meanwhile", "stables", "asks"),
+        ("next morning", "harbor", "sees"),
+        ("after market", "bridge", "notices"),
+        ("after fair visit", "harbor", "asks"),
+        ("after sunset", "inn", "arrives at"),
+    ],
+)
+def test_one_passage_can_span_multiple_settings(order, scene, verb):
+    groups = construct(
+        [
+            row(0, "looks", scene="covered market", order="fair entry"),
+            row(1, verb, scene=scene, order=order),
+        ]
+    )
+    assert [g["members"] for g in groups] == [["id-0"], ["id-1"]]
+
+
+@pytest.mark.parametrize(
+    "order,scene,verb",
+    [
+        ("after market", "market stalls", "looks"),
+        ("after market", "inn", "reacts to news"),
+        ("after lunch", "inn", "looks"),
+        ("meanwhile", "?", "looks"),
+        ("meanwhile", "market", "looks"),
+        ("next action", "inn", "looks"),
+        ("2", "inn", "looks"),
+    ],
+)
+def test_weak_location_changes_keep_context(order, scene, verb):
+    groups = construct(
+        [
+            row(0, "looks", scene="market", order="1"),
+            row(1, verb, scene=scene, order=order),
+        ]
+    )
+    assert len(groups) == 1
+
+
+def test_timing_change_does_not_fragment_combat():
+    groups = construct(
+        [
+            row(0, "attacks", scene="hill"),
+            row(1, "attacks", scene="road", order="meanwhile"),
+        ]
+    )
+    assert len(groups) == 1 and groups[0]["activity"] == "combat"
