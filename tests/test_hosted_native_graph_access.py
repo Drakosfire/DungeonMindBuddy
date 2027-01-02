@@ -10277,6 +10277,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
         assert authorize(None, query, request)
         assert not authorize(None, query, "other")
         assert query.predicates == {"dnd5e:summary", "dnd5e:name", "dnd5e:associated_with"}
+        assert query.root_metadata_schema == "dungeonbuddy.domain_metadata:world_context_v1"
         return SimpleNamespace(head=context.head, assertions=())
 
     facts = Mock(side_effect=read)
