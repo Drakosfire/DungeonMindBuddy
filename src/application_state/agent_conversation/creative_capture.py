@@ -124,23 +124,30 @@ def _record(conn, turn, scope, proof):
     if not all(offers) or not gm:
         return
     offer = offers[proposal.offer_exchange]
-    rows = conn.execute(
-        """
-        SELECT adoption_id, superseded FROM agent.creative_revision
-        WHERE world_id=%s AND offer_id=%s
-    """,
-        (scope.world, offer.turn),
-    ).fetchall()
     if isinstance(proposal.change, Adoption):
-        if rows:
+        if conn.execute(
+            "SELECT 1 FROM agent.creative_revision WHERE world_id=%s AND offer_id=%s",
+            (scope.world, offer.turn),
+        ).fetchone():
             return
         store.save(conn, scope, adopt(offers, gm, proposal.change), authorize)
         return
-    heads = [ident for ident, superseded in rows if not superseded]
-    if len(heads) != 1:
+
+    # The selected exchange can be the offer, the GM adoption or a later
+    # correction. One exchange can both accept A and introduce B. Resolve
+    # only an unambiguous lineage, even when one choice was withdrawn.
+    lineages = conn.execute(
+        """
+        SELECT DISTINCT adoption_id FROM agent.creative_revision
+        WHERE world_id=%s AND (offer_id=%s OR turn_id=%s)
+    """,
+        (scope.world, offer.turn, offer.turn),
+    ).fetchall()
+    if len(lineages) != 1:
         return
-    head = store.current(conn, scope, heads[0], authorize)
-    if head is None or head.sources[0] != offer:
+    adoption_id = lineages[0][0]
+    head = store.current(conn, scope, adoption_id, authorize)
+    if head is None or offer not in head.sources:
         return
     visible = {s.turn for s in offers}
     if any(s.turn not in visible for s in head.sources):
@@ -148,7 +155,7 @@ def _record(conn, turn, scope, proof):
     store.change(
         conn,
         scope,
-        heads[0],
+        adoption_id,
         authorize,
         expected=digest(head),
         turn_id=turn.turn_id,
