@@ -977,14 +977,15 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         answers = (strict_json(row["content"])["conversation"] for row in messages if row["role"] == "assistant")
         offer_dialogue = tuple({"role": "assistant", "content": text} for text in answers
                                if retained is not None or sha256(text.encode()).hexdigest() in pins)
-    from .creative_writer import FORMAT
-    if format_name == FORMAT:
+    from .creative_writer import FORMAT, PRIOR_FORMAT
+    creative = format_name in (FORMAT, PRIOR_FORMAT)
+    if creative:
         from .native_evidence_view import _direct_discussion
         if (not _direct_discussion(expected_wire_work, prefix) or not expected_wire_work["dialogue_reference"]
                 or len(messages) != 3 or set(strict_json(messages[2]["content"])) != {"user_question"}):
             raise ValueError("Creative decision requires direct discussion history")
     return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
-        creative_selection=format_name == FORMAT,
+        creative_selection=creative,
         authored=authored,idempotency_key=idempotency_key,
         revision_offers=plan_dialogue or format_name == OFFER_FORMAT, offer_dialogue=offer_dialogue,
         authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,

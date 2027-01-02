@@ -71,6 +71,12 @@ class Exclusion(_Record):
     scene: Text
     avoid: Text
 
+    @model_validator(mode="after")
+    def valid_text(self):
+        if "\x00" in self.scene or "\x00" in self.avoid:
+            raise ValueError("Unsupported character in scene exclusion")
+        return self
+
 
 class Revision(_Record):
     """A correction replaces the full state. Withdrawal carries no choice."""

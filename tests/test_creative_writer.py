@@ -176,3 +176,32 @@ def test_bad_reference_drops_only_the_memory(index):
     }
     Draft202012Validator(answer_format(BASE_FORMAT, HISTORY)["schema"]).validate(wire)
     assert split(wire, format_name=FORMAT, messages=HISTORY) == (ANSWER, None)
+
+
+def test_retained_creative_formats_keep_the_original_contract():
+    from application_state.agent_conversation.creative_writer import (
+        GUIDANCE, PRIOR_FORMAT, PRIOR_GUIDANCE, verified_format,
+    )
+    current = answer_format(BASE_FORMAT, HISTORY)
+    previous = deepcopy(current)
+    previous["name"] = PRIOR_FORMAT
+    del previous["schema"]["properties"]["creative_decision"]["anyOf"][2]
+    for fmt, instructions in ((current, GUIDANCE), (previous, PRIOR_GUIDANCE)):
+        body = dict(text=dict(format=fmt), instructions=instructions)
+        assert verified_format(BASE_FORMAT, HISTORY, body, retained=True) == fmt
+        if fmt == previous:
+            with pytest.raises(ValueError):
+                verified_format(BASE_FORMAT, HISTORY, body, retained=False)
+        else:
+            assert verified_format(BASE_FORMAT, HISTORY, body, retained=False) == fmt
+        body["instructions"] = GUIDANCE if fmt == previous else PRIOR_GUIDANCE
+        with pytest.raises(ValueError):
+            verified_format(BASE_FORMAT, HISTORY, body, retained=True)
+
+
+@pytest.mark.parametrize("field", ["scene", "avoid"])
+def test_invalid_exclusion_keeps_answer(field):
+    choice = dict(scene="harbor festival", avoid="lanterns")
+    choice[field] += "\x00"
+    wire = dict(ANSWER, creative_decision=dict(operation="exclude", offer_exchange=0, choice=choice))
+    assert split(wire, format_name=FORMAT, messages=HISTORY) == (ANSWER, None)

@@ -450,10 +450,11 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         output_format=native_output_format(evidence.frame,frame,evidence.output_work_frame,
             build_local=evidence.build_local,format_version=version,execution=graph_execution)
         if evidence.creative_selection:
-            from .creative_writer import answer_format, GUIDANCE
-            if frame.lookups or GUIDANCE not in body.get("instructions", "").split("\n\n"):
+            from .creative_writer import verified_format
+            if frame.lookups:
                 raise ValueError("Missing direct discussion decision guidance")
-            output_format = answer_format(output_format, evidence.output_work_frame["dialogue_reference"])
+            output_format = verified_format(output_format, evidence.output_work_frame["dialogue_reference"],
+                                            body, retained=allow_retained_format)
     if (auth.request_envelope_sha256 != expected_envelope_sha256
             or included.request_envelope_sha256 != expected_envelope_sha256
             or auth.matched_outputs != outputs or included.matched_outputs != outputs
