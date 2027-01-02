@@ -200,6 +200,9 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
+                from application_state.agent_conversation.creative_recall import EXCLUSION_GUIDANCE, GUIDANCE
+                assert (EXCLUSION_GUIDANCE in payload["instructions"]) == (case == "exclude")
+                assert (GUIDANCE in payload["instructions"]) == (bool(expected) and case != "exclude")
                 if case == "exclude":
                     assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
                     assert "humming lantern" not in str(payload)
