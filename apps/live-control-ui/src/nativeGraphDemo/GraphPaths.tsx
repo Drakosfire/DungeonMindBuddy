@@ -31,7 +31,9 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
   const [story, setStory]=useState(Boolean(storyOpen));
   const [directory,showDirectory]=useState(Boolean(directoryOpen));
   const [focus,select]=useState(initial);
-  function follow(id:string|null,timeline:boolean){
+  const [sceneLabel,setSceneLabel]=useState("");
+  function follow(id:string|null,timeline:boolean,label=""){
+    setSceneLabel(label);
     select(id);
     showDirectory(false);
     setStory(timeline);
@@ -56,8 +58,8 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
       <button type="button" aria-label="Close" title="Close" onClick={() => dialog.current?.close()}>×</button></header>
     {reply?.graph !== graph ? <p role="status">Loading connections…</p> :
       !reply.paths ? <p role="alert">Connections unavailable. Close this view and refresh the graph.</p> :
-      directory ? <WorldDirectory initial={focus} graph={graph} paths={reply.paths} follow={follow}/> :
-      story && reply.paths.narrative ? <Story changeFocus={select} scope={scope} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} /> :
+      directory ? <WorldDirectory findScenes={label=>follow(null,true,label)} initial={focus} graph={graph} paths={reply.paths} follow={follow}/> :
+      story && reply.paths.narrative ? <Story initialPlace={sceneLabel} changeFocus={select} scope={scope} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} /> :
       <Browser select={select} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} />}
   </dialog>;
 }
