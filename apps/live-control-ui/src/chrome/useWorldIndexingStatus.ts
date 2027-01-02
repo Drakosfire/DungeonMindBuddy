@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/liveTransport";
 
+const FIRST_SAVE_RECHECK_MS = 2_000;
 const POLL_MS = 5_000;
 
 interface PublicationStatus {
@@ -25,7 +26,7 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
       request = undefined;
     }
 
-    function refresh() {
+    function refresh(afterSave = false) {
       if (document.hidden || request) return;
       clearTimeout(timer);
       const controller = new AbortController();
@@ -43,12 +44,18 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
       }).finally(() => {
         if (request !== controller) return;
         request = undefined;
-        if (lastPending && !document.hidden) timer = setTimeout(refresh, POLL_MS);
+        if (lastPending && !document.hidden) {
+          timer = setTimeout(refresh, afterSave ? FIRST_SAVE_RECHECK_MS : POLL_MS);
+        }
       });
     }
 
     function onSave() {
       stopRead();
+      refresh(true);
+    }
+
+    function onFocus() {
       refresh();
     }
 
@@ -60,12 +67,12 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
     setPendingScope(null);
     if (checkOnMount) refresh();
     window.addEventListener("buddy:document-saved", onSave);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopRead();
       window.removeEventListener("buddy:document-saved", onSave);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [worldId, checkOnMount, scope]);
