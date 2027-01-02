@@ -1818,7 +1818,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         wanted = "Canals" if len(self.calls) == 2 else "Canals ledger"
                         label = candidate["label"]
                         if creative_make and candidate["kind"].startswith("Bounded saved page passage"):
-                            focused_page = bool(saved_origin) and label.endswith("Canals · campaign: managed")
+                            focused_page = (bool(saved_origin)
+                                            and saved_origin["work"]["expected_revision"] == native_pages[0][0].revision
+                                            and label.endswith("Canals · campaign: managed"))
                             assert ("Current Build Page" in label) == focused_page
                         include = (candidate["kind"].startswith("Bounded saved page passage")
                                    and label.removeprefix("Read saved page passage: ").removeprefix(
@@ -4615,7 +4617,7 @@ def test_make_optional_source_restriction(application_state_dsn, monkeypatch, tm
     assert not any(getattr(e, "creative_offer", None) for e in turn.graph_context_execution.events)
 
 
-@pytest.mark.parametrize("mode", ["read", "prose", "build"])
+@pytest.mark.parametrize("mode", ["read", "prose", "build", "stale"])
 def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from tests.hosted_world_discussion import hosted_discussion
     from tests.page_fixtures import create_page_fixture, save_page
@@ -4626,10 +4628,14 @@ def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, requ
     saved = save_page(tmp_path, page.document_id, text)
     native_pages = [(saved, text)]
     origin = None
-    if mode == "build":
+    stale_page = mode == "stale"
+    if mode in {"build", "stale"}:
         from hashlib import sha256
         origin = dict(work=dict(kind="build", object_id=str(page.document_id),
             expected_revision=saved.revision, expected_content_sha256=sha256(text.encode()).hexdigest()))
+        if stale_page:
+            updated = text + "New revision."
+            native_pages[0] = (save_page(tmp_path, page.document_id, updated), updated)
         other = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals ledger",
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
@@ -4649,7 +4655,7 @@ def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, requ
     assert bool(turn.completion.native_body_citations) == (mode == "read")
     if mode == "read":
         settlement, = [e for e in execution.events if e.kind == "native_play_source_settled_v1"]
-        assert bool(settlement.creative_page_sha256) == bool(origin)
+        assert bool(settlement.creative_page_sha256) == (bool(origin) and not stale_page)
         assert not settlement.comparison_producer_sha256
 
 
