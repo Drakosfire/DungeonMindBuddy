@@ -10313,7 +10313,7 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     revision = x.lane.repo.get_head(binding["native_world_id"]).head_revision_id
     body = dict(managed_world_id="managed", native_world_id=binding["native_world_id"],
                 binding_version=3, revision_id=revision)
-    empty = SimpleNamespace(claims={})
+    empty = SimpleNamespace(claims={}, roles={})
     roles = Mock(return_value=(empty, None, {}))
     monkeypatch.setattr(native_graph_paths, "_roles", roles)
     assert x.client.post("paths", json=body, session="other-session").status_code == 403
@@ -10362,7 +10362,7 @@ def test_graph_owner_views_negotiate_lossless_gzip(hosted, monkeypatch, route):
         native_graph_paths, "read_visible_record_facts",
         lambda *args, **kwargs: SimpleNamespace(head=context.head, assertions=()),
     )
-    monkeypatch.setattr(native_graph_paths, "_roles", lambda _: (SimpleNamespace(claims={}), None, {}))
+    monkeypatch.setattr(native_graph_paths, "_roles", lambda _: (SimpleNamespace(claims={}, roles={}), None, {}))
     summary = "Évidence and terms. " * 1500
     monkeypatch.setattr(native_graph_paths, "project_narrative", lambda *_: {"summary": summary})
 
@@ -10418,7 +10418,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     monkeypatch.setattr(service, "record_source_release_is_current", proof)
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
     monkeypatch.setattr(service.inspection, "presentation_records", Mock(side_effect=AssertionError))
-    roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
+    roles = Mock(return_value=(SimpleNamespace(claims={}, roles={}), None, {}))
     monkeypatch.setattr(service, "_roles", roles)
 
     def read(database, *, query, authorize, request, **kwargs):
@@ -10445,7 +10445,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
 
     def change_support(_):
         generation[0] = "revoked"
-        return SimpleNamespace(claims={}), None, {}
+        return SimpleNamespace(claims={}, roles={}), None, {}
 
     roles.side_effect = change_support
     assert hosted.client.post("paths", json=body).status_code == 409
@@ -10453,7 +10453,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
 
     def change_source(_):
         context.head = replace(initial_head, source_epoch=2)
-        return SimpleNamespace(claims={}), None, {}
+        return SimpleNamespace(claims={}, roles={}), None, {}
 
     roles.side_effect = change_source
     proof.assert_not_called()
@@ -10466,7 +10466,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
 
     def change_revision(_):
         context.head = replace(initial_head, revision_id="new", source_epoch=2)
-        return SimpleNamespace(claims={}), None, {}
+        return SimpleNamespace(claims={}, roles={}), None, {}
 
     context.head = initial_head
     proof.reset_mock()
@@ -10574,7 +10574,13 @@ def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeyp
                               database=None, projection="owner", domain=None, profile=None)
     monkeypatch.setattr(service, "_retained", service._LastIndex())
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
-    roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
+    participant = ["selected-role"]
+
+    def load_roles(_):
+        graph = SimpleNamespace(claims={"selected-claim": ()}, roles={participant[0]: None})
+        return graph, None, {}
+
+    roles = Mock(side_effect=load_roles)
     monkeypatch.setattr(service, "_roles", roles)
     support = ["start"]
     monkeypatch.setattr(service, "_support", lambda _: support[0])
@@ -10592,6 +10598,7 @@ def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeyp
     def read(database, *, query, authorize, request, **kwargs):
         assert authorize(None, query, request)
         assert not authorize(None, query, "other")
+        assert query.root_subjects == {"selected-claim", participant[0]}
         if support[0] is None:
             assert query.literal_text_predicates == {"dnd5e:name"}
             assert not authorize(None, service._SHARED_QUERY, request)
@@ -10625,19 +10632,23 @@ def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeyp
     assert post("sessions", json=body, session="other-session").status_code == 403
     assert facts.call_count == 1
 
-    def revoke(_):
+    participant[0] = "replacement-role"
+    assert post("sessions", json=body).status_code == 200
+    assert facts.call_count == 2
+
+    def revoke(bound):
         support[0] = "changed"
-        return SimpleNamespace(claims={}), None, {}
+        return load_roles(bound)
 
     roles.side_effect = revoke
     assert post("sessions", json=body).status_code == 409
-    assert facts.call_count == 1
+    assert facts.call_count == 2
     support[0] = None
     assert post("sessions", json=body).status_code == 409
-    assert facts.call_count == 1
-    roles.side_effect = None
-    assert post("paths", json=path_body).status_code == 200
     assert facts.call_count == 2
+    roles.side_effect = load_roles
+    assert post("paths", json=path_body).status_code == 200
+    assert facts.call_count == 3
 
 
 def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
