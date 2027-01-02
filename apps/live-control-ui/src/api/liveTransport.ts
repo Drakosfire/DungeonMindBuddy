@@ -240,6 +240,7 @@ function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
 
 const playersPath = /^\/api\/live\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/players(\/source|\/extract)?$/;
 
+const creativeDecisionsPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversations\/creative-decisions(?:\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}))?$/;
 const directionPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/creative-direction(\/(?:history|draft))?$/;
 const looseEndsPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends(?:\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?$/;
 
@@ -293,6 +294,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   ].includes(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/draft-reply$/.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/lore-pages\/(?:review|confirm)$/.test(pathname)) return true;
+  if (creativeDecisionsPath.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/work-plans\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\/continue)?$/i.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/turns\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/undo$/i.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/turns\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/variant-approval$/i.test(pathname)) return true;
@@ -1120,6 +1122,21 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/(?:saved-sections\/\d+\/[0-9a-f-]+|session-records\/\d+\/[0-9a-f-]+(?:\?include_context=true(?:&include_related=true)?)?)$/.test(path)) {
     return method === "GET" && init?.body == null;
+  }
+  const choices = creativeDecisionsPath.exec(path);
+  if (choices) {
+    if (!choices[1]) return method === "GET" && init?.body == null;
+    const body = requestBodyRecord(init?.body);
+    if (method !== "POST" || !body || typeof body.expected !== "string"
+        || !/^[a-f0-9]{64}$/.test(body.expected)) return false;
+    if (body.operation === "undo" || body.operation === "forget") return Object.keys(body).length === 2;
+    if (body.operation !== "correct" && body.operation !== "supersede") return false;
+    const value = body.replacement;
+    if (Object.keys(body).length !== 3 || !isRecord(value)) return false;
+    const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+    const list = (v: unknown) => Array.isArray(v) && v.every(text);
+    return (Object.keys(value).length === 2 && text(value.scene) && text(value.avoid))
+      || (Object.keys(value).length === 3 && text(value.adopted) && list(value.rejected) && list(value.unresolved));
   }
   const conversationLifecycle = /^\/api\/live\/agent\/worlds\/([a-z0-9][a-z0-9_-]{0,62})\/conversations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:resume|archive|trash|restore|delete)$/.exec(path);
   if (conversationLifecycle) {

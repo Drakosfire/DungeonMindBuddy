@@ -83,3 +83,9 @@ The desired handoff keeps one assistant message anchored to its turn. The first 
 - Exercise terminal-only Index questions through the API, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
 
 Existing [stream-reader tests](../../apps/live-control-ui/src/api/buildConstructionStream.test.ts), [graph playback tests](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.test.tsx), and [shared host integration tests](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) cover parts of this sequence. The [browser timing recorder](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) and [production retrieval evidence](../Reports/evidence/retrieval-live-published-terms-4ac985e2d8.json) help locate delays. A render mark alone cannot establish that text was visible in the reader’s viewport. Use a real send and observe the handoff for that claim.
+
+### Private GM choices
+
+Use the existing Saved conversations dialog across surfaces. Open to conversations by default. A text button in its header switches to GM choices in the same World. Keep the return action in that position with focus on the switch. Use one scrolling column even on narrow screens. Do not add a composer control or start another chat. Opening an origin uses the existing conversation reader, leaving the active thread, workspace and composer intact. Escape or close returns to the workspace. Guest sessions have no choice editor.
+
+Show preparation separately from play. Identify the originating messages and when a choice was recorded, show exclusions and open questions, and let the GM correct, replace or undo a choice. State before Forget that this closes reuse and keeps source chat history. Never retry an uncertain change automatically.

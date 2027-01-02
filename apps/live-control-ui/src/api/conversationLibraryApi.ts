@@ -717,3 +717,32 @@ function validSavedStatblockPdfSources(value: unknown, world: string): boolean {
       && typeof item.assertion_id === 'string' && !!item.assertion_id
       && typeof item.evidence_ref_id === 'string' && /^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(item.evidence_ref_id));
 }
+
+export type CreativeChoice = {adopted:string; rejected:string[]; unresolved:string[]} | {scene:string; avoid:string};
+export type CreativeEntry = {
+  adoption_id:string; revision_sha256:string; adopted_at:string; revised_at:string; can_undo:boolean;
+  origins:{conversation:string; turn:string; sequence:number}[]; choice:CreativeChoice;
+};
+export type CreativeChange = {entry:CreativeEntry} & (
+  {operation:'correct'|'supersede'; replacement:CreativeChoice} | {operation:'undo'|'forget'}
+);
+
+function validEntry(entry:CreativeEntry) {
+  const text = (s:unknown) => typeof s === 'string' && s.trim().length>0;
+  const lines = (v:unknown) => Array.isArray(v) && v.every(text);
+  const c=entry?.choice;
+  return uuid(entry?.adoption_id) && /^[a-f0-9]{64}$/.test(entry.revision_sha256)
+    && typeof entry.can_undo==='boolean' && [entry.adopted_at,entry.revised_at].every(d=>text(d)&&Number.isFinite(Date.parse(d)))
+    && Array.isArray(entry.origins) && entry.origins.length>=2 && entry.origins[1]?.turn===entry.adoption_id
+    && entry.origins.every(o=>uuid(o?.conversation)&&uuid(o.turn)&&Number.isInteger(o.sequence)&&o.sequence>0)
+    && c && ('adopted' in c ? text(c.adopted)&&lines(c.rejected)&&lines(c.unresolved) : text(c.scene)&&text(c.avoid));
+}
+export async function creativeChoices(world:string,signal:AbortSignal,change?:CreativeChange):Promise<CreativeEntry[]>{
+  const url=path(world)+'/creative-decisions';
+  const {choices}=change ? await read(url+'/'+encodeURIComponent(change.entry.adoption_id),{
+    signal,method:'POST',body:JSON.stringify({operation:change.operation,expected:change.entry.revision_sha256,
+      ...('replacement' in change?{replacement:change.replacement}:{})}),
+  }) : await read(url,{signal});
+  if(!Array.isArray(choices)||!choices.every(validEntry))throw new Error('Invalid creative choices');
+  return choices;
+}

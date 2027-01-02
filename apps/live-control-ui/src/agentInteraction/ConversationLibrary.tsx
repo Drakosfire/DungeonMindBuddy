@@ -1,3 +1,5 @@
+import {CreativeChoices} from './CreativeChoices';
+import {guestBuildActive} from '../guestWorld/guestBuildSession';
 import {PassageAttachment} from "./SelectionDiscussion";
 import { mountConversationDialog } from "./mountConversationDialog";
 import {conversationLifecycles} from '../api/types';
@@ -71,12 +73,18 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   const page=await readConversationMessages(worldId,id,before,signal);
   return {turns:page.messages.map(row=>({...row,reply_object:null,retry_context:null})),next_before_sequence:page.next_before_sequence};
  }
- async function select(id:string,details=fullDetails,summary?:ConversationSummary){
+ const [originTurn,setOriginTurn]=useState<string>();
+ async function select(id:string,details=fullDetails,summary?:ConversationSummary,origin?:{sequence:number;turn:string}){
+  setOriginTurn(undefined);
   const owner=scope.current,epoch=++detailEpoch.current;
   setSelected(id);setRenaming(false);if(id!==selected||detail?.world_id!==worldId)setDetail(null);setTurns([]);setBefore(null);setLoading(true);setSaving(false);setError('');setNotice('');
   const request=startDetailRead();
-  try{const [meta,page]=await Promise.all([summary ?? readConversationName(worldId,id,request.signal),readPage(id,undefined,details,request.signal)]);
-   if(!alive(owner)||epoch!==detailEpoch.current)return;setDetail(meta);setTitle(meta.title);setTurns(page.turns);setBefore(page.next_before_sequence);
+  try{const [meta,page]=await Promise.all([summary ?? readConversationName(worldId,id,request.signal),readPage(id,origin?origin.sequence+1:undefined,details,request.signal)]);
+   if(!alive(owner)||epoch!==detailEpoch.current)return;if(origin){
+     if(!page.turns.some(t=>t.turn_id===origin.turn&&t.sequence===origin.sequence))throw new Error('Origin unavailable');
+     setOriginTurn(origin.turn);setNotice('Showing messages through the selected source. Select the conversation to see the latest messages.');
+   }
+   setDetail(meta);setTitle(meta.title);setTurns(page.turns);setBefore(page.next_before_sequence);
   }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(libraryNotice("read",reason));}
   finally{if(detailRequest.current===request){request.abort();detailRequest.current=null;}if(alive(owner)&&epoch===detailEpoch.current)setLoading(false);}
  }
@@ -201,6 +209,10 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   const singleDeleteFinished=bulkOperation==='delete'&&!bulkBusy&&bulkResult?.applied.length&&!bulkSelection.size;
   if(lifecycleNotice&&!continuing||singleDeleteFinished)(filter==='trashed'?trashViewControl:filterControl).current?.focus();
  },[lifecycleNotice,continuing,bulkOperation,bulkSelection.size,bulkBusy,bulkResult,filter]);
+ const [choicesWorld,setChoicesWorld]=useState<string|null>(null);
+ const choices=choicesWorld===worldId&&!guestBuildActive();
+ const switchRef=useRef<HTMLButtonElement>(null);
+ useEffect(()=>setChoicesWorld(null),[worldId]);
  const ownDetail=detail?.world_id===worldId?detail:null;
  const libraryBusy=continuing||bulkBusy;
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
@@ -217,8 +229,14 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
-  <header className="conversation-library__shell-header"><h2>Conversations</h2><button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>
-  <div className="conversation-library__panes"><nav aria-label="Saved conversations">
+  <header className="conversation-library__shell-header"><h2>{choices?'GM choices':'Conversations'}</h2>
+   {!guestBuildActive()&&<button type="button" ref={switchRef} className="gm-switch"
+     disabled={libraryBusy||saving||Boolean(bulkRetry)||renaming}
+     onClick={()=>setChoicesWorld(choices?null:worldId)}>{choices?'Conversations':'GM choices'}</button>}
+   <button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>
+  {choices?<CreativeChoices key={worldId} worldId={worldId} open={source=>{
+    setChoicesWorld(null);switchRef.current?.focus();setFullDetails(false);void select(source.conversation,false,undefined,source);
+  }}/>:<div className="conversation-library__panes"><nav aria-label="Saved conversations">
    <div className="conversation-library__list-tools">
     <label><input ref={filterControl} type="checkbox" checked={filter==='explicitly_archived'}
      disabled={libraryBusy||Boolean(bulkRetry)} onChange={event=>setFilter(event.target.checked?'explicitly_archived':'recent')}/> Show archived</label>
@@ -311,9 +329,9 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    {notice&&<p role="status">{notice}</p>}
    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">Loading messages…</p>}
    {before!==null&&<button type="button" disabled={loading} onClick={()=>void olderTurns()}>Earlier messages</button>}
-   {ownDetail&&<SavedTranscript turns={turns} worldId={worldId} conversationId={ownDetail.conversation_id} fullDetails={fullDetails}/>}
+   {ownDetail&&<SavedTranscript originTurn={originTurn} turns={turns} worldId={worldId} conversationId={ownDetail.conversation_id} fullDetails={fullDetails}/>}
    {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
-  </div></section></div>
+  </div></section></div>}
  </dialog>,document.body);
 }
 
@@ -325,13 +343,17 @@ const ConversationRowLabel=memo(function ConversationRowLabel({item}:{item:Conve
  </>;
 });
 
-const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationId,fullDetails}:{
+const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationId,fullDetails,originTurn}:{
+ originTurn?:string;
  turns:LibraryTurn[];
  worldId:string;
  conversationId:string;
  fullDetails:boolean;
 }){
- return groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
+ const originRef=useRef<HTMLElement>(null);
+ useLayoutEffect(()=>{if(originTurn)originRef.current?.focus();},[originTurn]);
+ return groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}
+    {...(originTurn===turn.turn_id?{ref:originRef,tabIndex:-1,'data-choice-origin':true}:{})}>
     <h3>You</h3><p className="conversation-library__question">{turn.user_text}</p>
     {turn.selected_passage && <PassageAttachment passage={turn.selected_passage}/>}
     {turn.authored_references&&<SurfaceGraphReferenceInput worldId={worldId} label="Message references" readOnly value={turn.authored_references.references} onChange={()=>{}}/>}<h3>Buddy</h3>
