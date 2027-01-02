@@ -1,3 +1,4 @@
+import {SceneTracks} from "./SceneTracks";
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
 import type {Section} from "./storyEdits";
 import {Fragment,useMemo,useState} from "react";
@@ -207,6 +208,7 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
             </details>;
           })}
         </details>}
+        <SceneTracks chapter={current} sections={sections} claims={claims} names={names} go={go}/>
         {displayed}
         {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
           <summary>Earlier evidence · {links.length} links</summary>
