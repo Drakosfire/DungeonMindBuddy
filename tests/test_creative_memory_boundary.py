@@ -178,7 +178,12 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert json.loads(first["input"][0]["content"])["creative_reference"] == dict(
                     kind="gm_creative_choice", **revised)
                 assert review["text"]["format"]["name"] == "world_evidence_review"
-                assert all("humming lantern" not in str(body) for body in (review, final))
+                # A generated search detail can mention an idea. The private
+                # reference itself is never an evidence or review input.
+                for body in (review, final):
+                    assert "creative_reference" not in str(body)
+                    assert "gm_creative_choice" not in str(body)
+                    assert "humming lantern" not in str(body)
                 assert rows[-1].completion and rows[-1].assistant_text
                 return
             assert rows[-1].assistant_text == reply, result.text[-400:]
