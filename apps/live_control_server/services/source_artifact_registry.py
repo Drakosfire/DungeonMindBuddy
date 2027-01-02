@@ -271,6 +271,33 @@ def create_source_artifact_from_workspace_document(
     return _register_page_source(root, candidate, content, authorize=authorize)
 
 
+def build_recap_document_source_identity(
+    *, document_id: str, document_revision: int, content_sha256: str,
+    managed_world_id: str, native_world_id: str, campaign_id: str, session_id: str,
+) -> tuple[dict, str, str]:
+    """Return the deterministic Build recap artifact coordinates, without admitting them."""
+    binding = {
+        "schema": "dmb_build_recap_source_v1",
+        "mode": "recap",
+        "document_id": document_id,
+        "document_revision": document_revision,
+        "content_sha256": content_sha256,
+        "managed_world_id": managed_world_id,
+        "native_world_id": native_world_id,
+        "campaign_id": campaign_id,
+        "session_id": session_id,
+    }
+    binding_sha = hashlib.sha256(
+        json.dumps(
+            binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode()
+    ).hexdigest()
+    artifact_id = (
+        f"artifact:recap:build:{document_id}:r{document_revision}:{binding_sha}"
+    )
+    return binding, binding_sha, artifact_id
+
+
 def create_recap_source_artifact_from_workspace_document(
     root: Path,
     *,
@@ -347,24 +374,10 @@ def create_recap_source_artifact_from_workspace_document(
         raise SourceArtifactRegistryError(
             "Build document content digest changed", status_code=409
         )
-    binding = {
-        "schema": "dmb_build_recap_source_v1",
-        "mode": "recap",
-        "document_id": record.document_id,
-        "document_revision": record.revision,
-        "content_sha256": content_sha256,
-        "managed_world_id": managed_world_id,
-        "native_world_id": native_world_id,
-        "campaign_id": campaign_id,
-        "session_id": session_id,
-    }
-    binding_sha = hashlib.sha256(
-        json.dumps(
-            binding, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode()
-    ).hexdigest()
-    artifact_id = (
-        f"artifact:recap:build:{record.document_id}:r{record.revision}:{binding_sha}"
+    binding, binding_sha, artifact_id = build_recap_document_source_identity(
+        document_id=record.document_id, document_revision=record.revision, content_sha256=content_sha256,
+        managed_world_id=managed_world_id, native_world_id=native_world_id,
+        campaign_id=campaign_id, session_id=session_id,
     )
     now = _utc_now_iso()
     candidate = GraphMemorySourceArtifact(
