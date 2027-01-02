@@ -3,7 +3,7 @@
 import asyncio
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 import logging
 from pathlib import Path
@@ -18,7 +18,7 @@ from .. import config
 from .document_search_publication import publish_pending_page
 from .memory_watch import observe_memory
 from .native_recap_source_admission import RetainedRecapBindingMismatch
-from .saved_recap_passages import publish_pending_recap
+from .saved_recap_passages import publish_pending_recap, stale_recap_bindings
 
 
 _LOG = logging.getLogger(__name__)
@@ -95,41 +95,71 @@ class _Retry:
     after: float
 
 
-def _background_publisher(root, authorize, retry_seconds):
+@dataclass(slots=True)
+class _BackgroundPublisher:
     """Space out retries of previously indexed work after a binding change."""
-    deferred: OrderedDict[int, _Retry] = OrderedDict()
 
-    def publish(work):
+    root: Path
+    authorize: Callable[[str], None]
+    retry_seconds: float
+    deferred: OrderedDict[int, _Retry] = field(default_factory=OrderedDict, init=False)
+
+    def _defer(self, work: DocumentSearchWork, delay: float) -> None:
+        self.deferred[work.generation] = _Retry(work, delay, monotonic() + delay)
+        self.deferred.move_to_end(work.generation)
+        if len(self.deferred) > _MAX_RETRY_ENTRIES:
+            self.deferred.popitem(last=False)
+
+    def prepare_batch(self, work_items: list[DocumentSearchWork]) -> None:
+        due = []
+        now = monotonic()
+        for work in work_items:
+            if not work.binding_recheck or not work.recap_session or not work.recap_campaign_id:
+                continue
+            previous = self.deferred.get(work.generation)
+            if previous is None or previous.work != work or now >= previous.after:
+                due.append(work)
+        if not due:
+            return
+        try:
+            for work in due:
+                self.authorize(work.world_id)
+            stale = stale_recap_bindings(due)
+        except Exception as exc:
+            # The ordinary per-item path owns error handling and publication.
+            _LOG.info("Recap binding batch check unavailable (%s)", type(exc).__name__)
+            return
+        for work in stale:
+            self._defer(work, max(self.retry_seconds, _MAX_RETRY_SECONDS))
+        if stale:
+            _LOG.info("Deferred %d previously indexed recap bindings in batch", len(stale))
+
+    def __call__(self, work: DocumentSearchWork) -> bool:
         generation = work.generation
         if not work.binding_recheck:
-            deferred.pop(generation, None)
-            return _publish(root, None, authorize, work)
-        previous = deferred.get(generation)
+            self.deferred.pop(generation, None)
+            return _publish(self.root, None, self.authorize, work)
+        previous = self.deferred.get(generation)
         if previous is not None and previous.work != work:
-            deferred.pop(generation)
+            self.deferred.pop(generation, None)
             previous = None
         if previous is not None and monotonic() < previous.after:
             return False
-        max_delay = max(retry_seconds, _MAX_RETRY_SECONDS)
+        max_delay = max(self.retry_seconds, _MAX_RETRY_SECONDS)
         try:
-            published = _publish(root, None, authorize, work)
+            published = _publish(self.root, None, self.authorize, work)
         except RetainedRecapBindingMismatch:
             delay = max_delay
         else:
             if published:
-                deferred.pop(generation, None)
+                self.deferred.pop(generation, None)
                 return True
-            delay = retry_seconds if previous is None else min(2 * previous.delay, max_delay)
-        deferred[generation] = _Retry(work, delay, monotonic() + delay)
-        deferred.move_to_end(generation)
-        if len(deferred) > _MAX_RETRY_ENTRIES:
-            deferred.popitem(last=False)
+            delay = self.retry_seconds if previous is None else min(2 * previous.delay, max_delay)
+        self._defer(work, delay)
         return False
 
-    return publish
 
-
-def _sweep(root, world_id, authorize, stopped, before_work=None, publish_work=None):
+def _sweep(root, world_id, authorize, stopped, before_work=None, publish_work=None, prepare_batch=None):
     """Finish a finite recovery range, allowing committed saves between old jobs."""
     if publish_work is None:
         publish_work = partial(_publish, root, world_id, authorize)
@@ -145,6 +175,8 @@ def _sweep(root, world_id, authorize, stopped, before_work=None, publish_work=No
         )
         if not batch:
             break
+        if prepare_batch is not None and not stopped():
+            prepare_batch(batch)
         for work in batch:
             if before_work is not None:
                 before_work(attempted)
@@ -178,7 +210,7 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
 
     hints: dict[SavedDocument, None] = {}
     hint_lock = Lock()
-    publish_background = _background_publisher(root, check, retry_seconds)
+    publish_background = _BackgroundPublisher(root, check, retry_seconds)
 
     def wake(saved: SavedDocument):
         with hint_lock:
@@ -216,6 +248,7 @@ async def reconcile_page_search_until_stopped(root: Path, stop: asyncio.Event, *
                     try:
                         await asyncio.to_thread(
                             _sweep, root, None, check, stopped, publish_hints, publish_background,
+                            publish_background.prepare_batch,
                         )
                     finally:
                         next_recovery = loop.time() + retry_seconds
