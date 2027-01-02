@@ -399,5 +399,7 @@ it("bounds qualified cues in reading order without displacing a decision",async(
     expect(summary).toHaveTextContent(field);
   expect(summary).toHaveTextContent(/First report.*He takes it there/);
   expect(summary).not.toHaveTextContent("Middle report");
-  expect(screen.getAllByText("They plan to stay").some(x=>x.closest("summary"))).toBe(true);
+  const pinned=screen.getAllByText("They plan to stay").find(x=>x.closest("summary"));
+  for(const field of ["actor · Courier","predicate · carries","target · Parcel","Delivery unknown","reported","plan"])
+    expect(pinned).toHaveTextContent(field);
 });
