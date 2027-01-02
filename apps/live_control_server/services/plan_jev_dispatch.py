@@ -315,7 +315,7 @@ class PlanJevDispatch:
                     if "graph_add" in fields["capabilities"]:
                         fields["graph_domain_wording"] = "v1"
                         if "write_document" in fields["capabilities"]:
-                            fields["make_action_wording"] = "reply_scope_v2"
+                            fields["make_action_wording"] = "creative_scope_v3"
                     if inventory_available(adapter):
                         fields["inventory_menu"] = (
                             "lineup_v3" if getattr(adapter.submitted_intent, "saved_lineup", None) else "v2")
@@ -961,6 +961,9 @@ class PlanJevDispatch:
                     )
                     selected_fields["selected_read"] = selected_world_read(self.parent, result)
                     selected_fields["optional_research"] = optional_research(self.parent, result)
+                    from application_state.agent_conversation.first_read import creative_offer
+                    selected_fields["creative_offer"] = creative_offer(
+                        self.parent, self.domain_step, selected_fields["optional_research"])
                     selected_fields["core_focus"] = selected_core_focus(self.parent, result)
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)

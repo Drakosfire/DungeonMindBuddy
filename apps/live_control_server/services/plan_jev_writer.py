@@ -852,6 +852,11 @@ class PlanJevWriter:
                                              and receipt.work_context.surface_id == 'build'),
                 build_source_status=(type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
+            from application_state.agent_conversation.first_read import creative_discussion
+            if receipt.work_context.surface_id == "world" and creative_discussion(turn.graph_context_execution):
+                from application_state.agent_conversation.response_prompt import creative_response
+                prompt = creative_response(prompt, direct_dialogue=direct_dialogue,
+                                           answer_schema=self.output_format["schema"])
             from .world_experiment import writer_prompt
             prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
             if self.creative_recall is not None:
@@ -1024,7 +1029,7 @@ class PlanJevWriter:
             raise ValueError("Pi writer input changed after validation")
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
             **output_request_fields(self.output_reserve or (MAX_OUTPUT if optional else 0)), 'text': {'format': self.output_format},
-            'tools': tools() if optional else [], 'stream': self._reply_sink is not None,
+            'tools': tools(self.adapter.fence.turn.graph_context_execution) if optional else [], 'stream': self._reply_sink is not None,
             **({'parallel_tool_calls': False, 'store': False} if self._pi_direct else {}),
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
 
@@ -1032,10 +1037,10 @@ class PlanJevWriter:
         from generationengine.tool_turn import AnswerFormat, Message, ToolTurn, generate_tool_turn
 
         from generationengine.tool_turn import ToolDefinition
-        from application_state.agent_conversation.first_read import READ, MAX_OUTPUT
+        from application_state.agent_conversation.first_read import definition, MAX_OUTPUT
         optional = self._first_offer
         turn = ToolTurn(model=self.model, instructions=self.instructions,
-            tools=(ToolDefinition(**READ),) if optional else (),
+            tools=(ToolDefinition(**definition(self.adapter.fence.turn.graph_context_execution)),) if optional else (),
             messages=tuple(Message(**m) for m in self.messages),
             answer_format=AnswerFormat(name=self.output_format["name"], parameters=self.output_format["schema"]),
             max_output_tokens=self.output_reserve or (MAX_OUTPUT if optional else None), reasoning_effort=self.reasoning_effort, service_tier="fast")

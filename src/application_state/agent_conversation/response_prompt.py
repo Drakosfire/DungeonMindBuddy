@@ -326,6 +326,28 @@ def comparable_session_records(records):
     return False
 
 
+CREATIVE_SYNTHESIS = ResponsePromptComponent("creative_synthesis", "1",
+    "When collaborating on a scene, build toward the effect the GM wants at the table. If an idea "
+    "conflicts with established details, briefly flag the conflict, then offer the smallest change that "
+    "keeps the payoff. When two details need a bridge, invent a plausible connection as a possibility. "
+    "Show how it plays in a concrete line or action. Keep the GM’s choices open."
+)
+CREATIVE_CONTINUITY = ResponsePromptComponent("continuity", "1",
+    "A tentative pitch is not a decision to rewrite an established fact. When the two conflict, keep "
+    "the recorded fact in the scene and shift the new idea to a compatible role or circumstance. Make "
+    "that bridge a possibility, not history. Leave changing the record to the GM. Honor explicit "
+    "alternate histories within their own scope."
+)
+
+
+def creative_response(prompt, *, direct_dialogue, answer_schema):
+    """Use the continuity instruction only on the evidence-bearing continuation."""
+    components = prompt.components + (CREATIVE_SYNTHESIS,)
+    if not direct_dialogue and _needs_citation_guidance(answer_schema):
+        components += (CREATIVE_CONTINUITY,)
+    return ResponsePrompt(components)
+
+
 def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_schema=None, rules_instructions=None, related_page_instructions=None,
                             recap_pages=False, page_selection=False, session_selection=False, completed_sessions=False, session_records=(), world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,

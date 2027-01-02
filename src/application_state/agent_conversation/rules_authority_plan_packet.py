@@ -200,7 +200,7 @@ def _frame_in_actual_request(body, *, allow_build=False, prose_rules=None) -> Pl
 
 
 def packet_input_records(execution, prepared_request_json, *, expected_envelope_sha256, allow_build=False,
-                         first_read_offer=False):
+                         first_read_offer=False, graph_execution=None):
     """Prove physically supplied Rules text once; callers own scope and carrier joins."""
     if sha256(prepared_request_json.encode()).hexdigest() != expected_envelope_sha256:
         raise ValueError("Plan Rules envelope differs from the actual request")
@@ -216,7 +216,7 @@ def packet_input_records(execution, prepared_request_json, *, expected_envelope_
     messages_body = body
     if first_read_offer:
         from .first_read import tools
-        if allow_build or body.get("tools") != tools() or "tool_choice" in body:
+        if allow_build or body.get("tools") != tools(graph_execution) or "tool_choice" in body:
             raise ValueError("Unexpected World research menu")
         messages_body = dict(body, tools=[])
     frame = _frame_in_actual_request(messages_body, allow_build=allow_build, prose_rules=prose_rules)
@@ -356,7 +356,7 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     # the exact request. Recovery and readback prove it against committed state.
     if fresh_packet_proof is None:
         fresh_packet_proof = packet_input_records(execution,prepared_request_json,
-            first_read_offer=writer.first_read_offer,
+            first_read_offer=writer.first_read_offer, graph_execution=graph_execution,
             expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
     body, frame, outputs, supports = fresh_packet_proof
     from .build_intentional_response import placement_question, selected_action

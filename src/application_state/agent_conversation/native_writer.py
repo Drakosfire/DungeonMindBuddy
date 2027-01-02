@@ -1040,7 +1040,7 @@ def _verify_request(execution, prefix, authorization, raw, body, frame, expected
         raise ValueError("Unbound optional research offer")
     if getattr(authorization, "pi_direct", None) is True and (
         execution.policy.action.surface_id != "world" or body.get("store") is not False
-        or body.get("parallel_tool_calls") is not False or body.get("tools") != (tools() if offered else [])
+        or body.get("parallel_tool_calls") is not False or body.get("tools") != (tools(prefix) if offered else [])
     ):
         raise ValueError("Pi terminal authorization differs from its direct request")
     from .native_execution import NativeWriterEstimatedBudgetV1

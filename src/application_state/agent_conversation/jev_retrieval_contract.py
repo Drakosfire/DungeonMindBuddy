@@ -146,7 +146,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     focus_scope: Literal["reference_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     document_read: Literal["named_v1", "named_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_menu: Literal["v1", "v2", "lineup_v1", "lineup_v2", "lineup_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    make_action_wording: Literal["save_scope_v1", "reply_scope_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    make_action_wording: Literal["save_scope_v1", "reply_scope_v2", "creative_scope_v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_domain_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     combat_note_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     play_field_wording: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)

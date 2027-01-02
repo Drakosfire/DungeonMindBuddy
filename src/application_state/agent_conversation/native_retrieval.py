@@ -76,6 +76,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     evidence_target: EvidenceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_query: InventoryQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    creative_offer: Literal["creative_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -100,6 +101,8 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
 
     @model_validator(mode="after")
     def separate_suggestion(self):
+        if self.creative_offer and (not self.optional_research or type(self) is not NativeRetrievalSelectedV1):
+            raise ValueError("Creative lookup requires an optional opening")
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
         if self.core_focus and (type(self) is not NativeRetrievalSelectedV1 or self.operation != "discover_more"
@@ -682,6 +685,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     from .jev_retrieval_contract import optional_research
     if event.optional_research != optional_research(parent, result):
         raise ValueError("Optional research differs from the opening scope")
+    from .first_read import creative_offer
+    if event.creative_offer != creative_offer(parent, auth.domain_step, event.optional_research):
+        raise ValueError("Creative lookup differs from the Make opening")
     from .jev_retrieval_contract import selected_core_focus, selected_world_read
     if getattr(event, "selected_read", None) != selected_world_read(parent, result):
         raise ValueError("Writer read differs from the controller choice")
