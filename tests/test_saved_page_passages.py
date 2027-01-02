@@ -1128,7 +1128,9 @@ def test_connections_release_during_source_publication(
         read = Mock(wraps=paths.read_visible_record_facts)
         monkeypatch.setattr(paths, "read_visible_record_facts", read)
         assert paths.read_paths(request, principal) == control
-        sessions = paths.read_sessions(NativeGraphExplorerWorldRequest(managed_world_id=selected.world_id), principal)
+        sessions = paths.read_sessions(
+            NativeGraphExplorerWorldRequest(managed_world_id=selected.world_id), principal,
+        ).body
         assert {key: value for key, value in sessions.items() if key not in {"schema", "labels"}} == {
             key: value for key, value in control.items() if key != "schema"
         }
