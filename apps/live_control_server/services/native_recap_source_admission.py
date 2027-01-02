@@ -63,8 +63,7 @@ def _admission_lock(root, admission_id):
     return NativeRecapExecutionLock(root / "out/native_recap_source_locks").exclusive(admission_id)
 
 
-def _load(run_id, world, campaign, session, *, expected_binding_version=None):
-    run = ingest.get_extraction_run(str(run_id))
+def _retained_record(run, world, campaign, session, *, expected_binding_version=None):
     try:
         record = Record.model_validate(run.lineage.get(KEY))
         if (
@@ -81,6 +80,29 @@ def _load(run_id, world, campaign, session, *, expected_binding_version=None):
             raise ValueError("Foreign source intent")
         if expected_binding_version is not None and record.binding_version != expected_binding_version:
             raise RetainedRecapBindingMismatch()
+    except ValueError as exc:
+        raise NativeRecapError("native_recap_intent_invalid") from exc
+    return record
+
+
+def reject_stale_retained_binding(
+    *, world, native_world, campaign, session: int, binding_version: int, selection: SourceSelection,
+):
+    """Check exact retained intent before expensive publication steps, without granting authority."""
+    admission_id = admission_id_for_source(
+        managed_world_id=world, native_world_id=native_world, campaign_id=campaign,
+        session_id=f"session-{session}", app_source_artifact_id=selection.source_artifact_id,
+        app_source_revision_id=selection.source_revision_id, app_body_sha256=selection.content_sha256,
+    )
+    run = ingest.get_extraction_run_optional(str(uuid5(NAMESPACE_URL, admission_id)))
+    if run is not None:
+        _retained_record(run, world, campaign, session, expected_binding_version=binding_version)
+
+
+def _load(run_id, world, campaign, session, *, expected_binding_version=None):
+    run = ingest.get_extraction_run(str(run_id))
+    record = _retained_record(run, world, campaign, session, expected_binding_version=expected_binding_version)
+    try:
         source = _selected_source(
             SourceSelection(
                 source_artifact_id=record.app_source_artifact_id,
