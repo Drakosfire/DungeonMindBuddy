@@ -240,3 +240,45 @@ def test_connected_lists_keep_framing_and_do_not_consume_an_unrelated_transition
         str(i) for i in range(9)
     ]
     assert passage_series(groups[:4], positions)[0]["children"] == ["1", "2", "3"]
+
+
+def test_fight_reaction_and_resolution_keep_evidence_and_stop_before_aftermath():
+    beats = [
+        row(0, "fought in brawl"),
+        row(1, "blocks"),
+        row(2, "defeats", order="battle ends"),
+        row(3, "incinerates", order="after battle"),
+    ]
+    fight, after = construct(beats)
+    assert fight["members"] == ["id-0", "id-1", "id-2"]
+    assert fight["highlights"] == ["id-2"]
+    assert "id-2" not in fight["actions"]
+    assert after["members"] == ["id-3"]
+
+
+@pytest.mark.parametrize(
+    "barrier",
+    [
+        row(1, "rests"),
+        row(1, "shields", order="after combat"),
+        row(1, "blocks", standing="hypothesis"),
+        row(1, "writes a letter"),
+        row(1, "blocks", scene="river", line="3.1"),
+        row(1, "plans to heal"),
+    ],
+)
+def test_no_combat_extension_across_transition(barrier):
+    assert construct([row(0, "fought in brawl"), barrier, row(2, "incinerates")])[0][
+        "members"
+    ] == ["id-0"]
+
+
+def test_destruction_requires_a_recent_participant():
+    end = row(1, "destroys")
+    end.record["target"] = "evidence"
+    assert construct([row(0, "fought in brawl"), end])[0]["members"] == ["id-0"]
+
+
+def test_explicit_final_blow_on_same_target_can_cross_passage_and_scene():
+    end = row(1, "delivers final blow", scene="river", line="3.1")
+    assert construct([row(0, "fought in brawl"), end])[0]["members"] == ["id-0", "id-1"]
