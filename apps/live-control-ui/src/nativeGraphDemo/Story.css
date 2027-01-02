@@ -66,3 +66,5 @@
 .story-earlier button{width:100%;text-align:left;margin:3px 0}
 .story-earlier small{display:block}
 .story-earlier ol{margin:0 0 10px 10px}
+
+.story-series > summary .story-preview small{display:block;margin-top:4px}
