@@ -4822,8 +4822,11 @@ it("keeps the focused Adventure discussion reader across an unchanged autosave a
   expect(pending.read()).toBeNull();
 });
 
-it("autosaves an isolated saved Plan body edit after 350 ms and shows the committed timestamp", async () => {
-  const record = mockSavedPlanForAgent();
+it.each([
+  {surface: "focused card", source: twoScenePlanMarkdown, delay: 350},
+  {surface: "full document", source: savedAgentPlanText, delay: 700},
+])("autosaves an isolated $surface edit after $delay ms and shows the committed timestamp", async ({source, delay}) => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
   const {prepare, commit} = mockPlanAutosave(record);
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
@@ -4836,10 +4839,9 @@ it("autosaves an isolated saved Plan body edit after 350 ms and shows the commit
   await waitFor(() => expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument());
 
   vi.useFakeTimers();
-  fireEvent.input(editorSurface.querySelector("[contenteditable]")!, {
-    target: { textContent: "The Plan is safely autosaved." },
-  });
-  await act(async () => { await vi.advanceTimersByTimeAsync(349); });
+  const element = editorSurface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  await act(async () => { element.editor.commands.insertContent("The Plan is safely autosaved."); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
   expect(prepare).not.toHaveBeenCalled();
 
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
@@ -4860,7 +4862,7 @@ it("autosaves an isolated saved Plan body edit after 350 ms and shows the commit
 });
 
 it("defers an isolated Plan autosave during text composition", async () => {
-  const record = mockSavedPlanForAgent();
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const {prepare, commit} = mockPlanAutosave(record);
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
@@ -4887,7 +4889,7 @@ it("defers an isolated Plan autosave during text composition", async () => {
 });
 
 it("keeps a typing burst together after the first saved Plan body edit", async () => {
-  const record = mockSavedPlanForAgent();
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const {prepare, commit} = mockPlanAutosave(record);
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
@@ -4896,14 +4898,14 @@ it("keeps a typing burst together after the first saved Plan body edit", async (
   );
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
   await waitFor(() => expect(screen.getByText("Saved", {exact: true})).toBeInTheDocument());
-  const editor = surface.querySelector("[contenteditable=true]")!;
+  const element = surface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
   vi.useFakeTimers();
-  fireEvent.input(editor, {target: {textContent: "Three"}});
+  await act(async () => { element.editor.commands.insertContent("Three"); });
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-  fireEvent.input(editor, {target: {textContent: "Three card"}});
+  await act(async () => { element.editor.commands.insertContent(" card"); });
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(prepare).not.toHaveBeenCalled();
-  fireEvent.input(editor, {target: {textContent: "Three card edits."}});
+  await act(async () => { element.editor.commands.insertContent(" edits."); });
   await act(async () => { await vi.advanceTimersByTimeAsync(699); });
   expect(prepare).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });

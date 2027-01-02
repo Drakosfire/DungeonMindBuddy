@@ -3914,7 +3914,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               dataTestId="world-owned-plan-markdown-editor"
               onUpdate={(json: JSONContent, updatedEditor: Editor, meta) => {
                 if (!meta.programmatic && !switchingDocumentRef.current && status === "ready" && updatedEditor === editorRef.current && isCurrentEditTarget(true)) {
-                  updateVisualDraft(json, updatedEditor, true);
+                  updateVisualDraft(json, updatedEditor, focusedCardEditable);
                 }
               }}
             >
