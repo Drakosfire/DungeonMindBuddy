@@ -351,6 +351,18 @@ it("marks shared graph roles without treating equal text as identity",async()=>{
   expect(rows[0]).toHaveTextContent("Also on the link · target · Ash");
   expect(rows[1]).not.toHaveTextContent("Also on the link");
   expect(rows[1]).toHaveTextContent("unclear");
+  const find=screen.getByRole("searchbox",{name:"Find in Session 1"});
+  fireEvent.change(find,{target:{value:"  sEcOnD "}});
+  expect(screen.getByRole("status")).toHaveTextContent("1 of 2");
+  expect(screen.getByRole("listitem")).toHaveTextContent("unclear");
+  expect(screen.getByRole("listitem")).not.toHaveTextContent("Also on the link");
+  fireEvent.change(find,{target:{value:"Ash"}});
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Matching names · target · Ash");
+  fireEvent.change(find,{target:{value:"miss"}});
+  expect(screen.getByRole("status")).toHaveTextContent("0 of 2");
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.click(screen.getByRole("button"));
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 
 it("lets the reader retry interrupted paths in place and stops on denial or a mismatched catalogue",async()=>{
