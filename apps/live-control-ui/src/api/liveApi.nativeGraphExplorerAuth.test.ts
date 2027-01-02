@@ -170,6 +170,34 @@ it.each(hostedRoutes)("uses only secure same-origin cookies for hosted %s, never
   expect(JSON.parse(String(init?.body))).toEqual(body);
 });
 
+it("scopes the outcome header to the exact hosted document receipt read", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({fixture: true}));
+  const query = "?document_id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&managed_world_id=managed-a";
+  const receipt = "/api/live/graph-preview/document-receipts" + query;
+
+  await api.authenticatedApiFetch(receipt, {headers: {
+    "X-Build-Receipt":"outcome", Authorization:"Bearer injected", "X-DMS-Subject":"injected",
+  }});
+  await api.authenticatedApiFetch(receipt);
+  await api.authenticatedApiFetch(receipt, {headers: {"X-Build-Receipt":"full"}});
+  await api.authenticatedApiFetch(receipt, {headers: [["X-Build-Receipt","outcome"], ["X-Build-Receipt","outcome"]]});
+  await api.authenticatedApiFetch(routes[0][1],
+    {method:"POST", body:JSON.stringify(routes[0][2]), headers: {"X-Build-Receipt":"outcome"}});
+
+  expect(fetch).toHaveBeenCalledTimes(5);
+  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Build-Receipt")))
+    .toEqual(["outcome", null, null, null, null]);
+  for (const [, init] of fetch.mock.calls) {
+    expect(init).toMatchObject({credentials:"same-origin", cache:"no-store", redirect:"error"});
+    const headers = new Headers(init?.headers);
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.has("X-DMS-Subject")).toBe(false);
+  }
+});
+
 it.each(routes)("scopes the Graph timing sentinel on hosted %s", async (name, path, body) => {
   const api = await setup();
   hostedOrigin();

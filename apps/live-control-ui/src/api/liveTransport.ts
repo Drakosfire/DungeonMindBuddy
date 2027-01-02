@@ -1543,11 +1543,14 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
     && exact("x-buddy-graph-response", "change-v1");
   const current = path === "/api/live/native-graph-explorer/graph"
     && exact("x-buddy-graph-current", "1") && exact("x-buddy-graph-display", "1");
+  const receiptOutcome = path.startsWith("/api/live/graph-preview/document-receipts?")
+    && exact("x-build-receipt", "outcome");
   // Do not allow local bearer/session credentials or caller identity headers into
   // this cookie-authenticated request. Ownership comes only from the server.
   return Object.fromEntries(Object.entries(headers).filter(([key, value]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
       || (key.toLowerCase() === "if-match" && mediaAssetPath.test(path) && mediaVersion.test(value))
+      || (key.toLowerCase() === "x-build-receipt" && receiptOutcome)
       || (key.toLowerCase() === "x-buddy-graph-response" && change)
       || (key.toLowerCase() === "x-buddy-graph-current" && current)
       || (key.toLowerCase() === "x-buddy-graph-display" && exact("x-buddy-graph-display", value)
@@ -1583,7 +1586,7 @@ function headerRecord(headers: HeadersInit | undefined): Record<string, string> 
     for (const [key] of headers) {
       const name = key.toLowerCase();
       if (!["x-buddy-graph-response", "x-buddy-graph-display", "x-buddy-graph-revalidation",
-        "x-buddy-graph-current", "x-buddy-saved-discussion"].includes(name)) continue;
+        "x-buddy-graph-current", "x-buddy-saved-discussion", "x-build-receipt"].includes(name)) continue;
       if (seen.has(name)) repeated.add(name);
       seen.add(name);
     }
