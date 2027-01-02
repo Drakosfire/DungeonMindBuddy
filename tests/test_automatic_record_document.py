@@ -1210,6 +1210,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         return
     if mode == "review_journal":
         from application_state.ingest.relation_reviews import current_snapshot
+        from apps.live_control_server.services.native_graph_paths import _roles
         from graph_memory.extraction.corpus_reader.relations import Proof, Review
         def snapshot(**kwargs):
             with psycopg.connect(application_state_dsn) as conn:
@@ -1219,6 +1220,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         review = Review("proof", space, None, fin.claim, "episode_context", "scene", "review", proof)
         roles, relations = snapshot(reviews=[review])
         assert roles == cited and relations.by_claim[fin.claim] == (review,)
+        selected = {"managed_world_id": space, "native_world_id": binding.native_world_id,
+                    "binding_version": binding.binding_version}
+        assert _roles(selected)[:2] == (roles, relations)
         assert snapshot() == snapshot(reviews=[review]) == (roles, relations)
         withdrawal = [("proof", "correction")]
         with pytest.raises(ValueError, match="Unsupported"):
@@ -1229,6 +1233,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         prior = snapshot(withdrawals=withdrawal)
         assert prior == snapshot() == snapshot(reviews=[review])
         assert prior[1].held == {"proof": "withdrawn"}
+        assert _roles(selected)[:2] == prior
         assert not prior[1].by_claim
         second = changed(review, identifier="new")
         assert snapshot(reviews=[second])[1].by_claim[fin.claim] == (second,)
