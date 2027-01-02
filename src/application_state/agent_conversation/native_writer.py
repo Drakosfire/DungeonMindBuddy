@@ -977,8 +977,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         answers = (strict_json(row["content"])["conversation"] for row in messages if row["role"] == "assistant")
         offer_dialogue = tuple({"role": "assistant", "content": text} for text in answers
                                if retained is not None or sha256(text.encode()).hexdigest() in pins)
-    from .creative_writer import FORMAT, PRIOR_FORMAT
-    creative = format_name in (FORMAT, PRIOR_FORMAT)
+    from .creative_writer import EXCLUSION_FORMAT, FORMAT, PRIOR_FORMAT
+    creative = format_name in (FORMAT, PRIOR_FORMAT, EXCLUSION_FORMAT)
     if creative:
         from .native_evidence_view import _direct_discussion
         if (not _direct_discussion(expected_wire_work, prefix) or not expected_wire_work["dialogue_reference"]

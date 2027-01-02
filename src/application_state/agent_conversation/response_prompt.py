@@ -351,7 +351,7 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
             from .creative_writer import GUIDANCE
             if not prior_dialogue:
                 raise ValueError("Creative selection requires an earlier exchange")
-            components += (ResponsePromptComponent("creative_decision", "2", GUIDANCE),)
+            components += (ResponsePromptComponent("creative_decision", "3", GUIDANCE),)
         return ResponsePrompt(components)
     components = (VOICE, EVIDENCE)
     if not world_reply or answer_schema is None or _needs_citation_guidance(answer_schema):

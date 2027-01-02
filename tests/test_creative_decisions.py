@@ -231,3 +231,43 @@ def test_exchange_order_across_conversations(adopted):
     )
     with pytest.raises(ValueError, match="Out-of-order"):
         memory.revise(current, expected=digest(current), gm=earlier, change=change)
+
+
+def test_pick_after_a_first_constraint_stays_on_one_offer(adopted):
+    offer, gm = adopted.sources
+    constraint = memory.Decision(
+        sources=(offer, gm),
+        choice=memory.Constraint(rejected=CHOICE.rejected, unresolved=CHOICE.unresolved),
+    )
+    restored = memory.Decision.model_validate_json(constraint.model_dump_json())
+    assert recall(restored) == dict(
+        kind="gm_creative_constraint", rejected=["Bronze kite"], unresolved=["Maker"]
+    )
+    assert recall(adopted)["adopted"] == "Singing lantern"
+    pick = memory.Choice(
+        adopted="Copper lantern", rejected=("Bronze kite", "Bell"), unresolved=("Maker",)
+    )
+    assert memory.extend_constraint(adopted, offer, pick) is None
+    assert memory.extend_constraint(restored, gm, pick) is None
+    change = memory.extend_constraint(restored, offer, pick)
+    assert change.replacement.rejected == ("Bronze kite", "Bell")
+    assert change.replacement.unresolved == ("Maker",)
+    later = exchange(4, "Copper lantern.", "Yes.", chat=offer.conversation)
+    advanced = memory.revise(restored, expected=digest(restored), gm=later, change=change)
+    assert advanced.sources == (offer, gm, later)
+    assert memory.extend_constraint(advanced, offer, pick) is None
+    with pytest.raises(ValueError, match="Contradictory"):
+        memory.extend_constraint(
+            restored, offer, memory.Choice(adopted="Bronze kite", rejected=(), unresolved=())
+        )
+
+
+def test_initial_exclusion_cannot_be_replaced_by_an_adoption(adopted):
+    offer, gm = adopted.sources
+    excluded = memory.Decision(
+        sources=(offer, gm), choice=memory.Exclusion(scene="Market", avoid="Bells")
+    )
+    assert recall(excluded) == dict(kind="gm_scene_exclusion", scene="Market", avoid="Bells")
+    assert memory.extend_constraint(excluded, offer, CHOICE) is None
+    with pytest.raises(ValueError):
+        memory.Decision(sources=(offer, gm), choice=None)

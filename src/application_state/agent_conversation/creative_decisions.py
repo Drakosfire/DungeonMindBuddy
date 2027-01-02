@@ -58,6 +58,20 @@ class Choice(_Record):
         return self
 
 
+class Constraint(_Record):
+    """Explicit rejection without any positive choice."""
+
+    rejected: tuple[Text, ...] = Field(min_length=1)
+    unresolved: tuple[Text, ...]
+
+    @model_validator(mode="after")
+    def distinct(self):
+        values = (*self.rejected, *self.unresolved)
+        if any("\x00" in value for value in values) or len(set(values)) != len(values):
+            raise ValueError("Invalid or duplicate creative constraint")
+        return self
+
+
 class Adoption(_Record):
     """The offer index addresses the actual ordered exchanges supplied for this decision."""
 
@@ -81,12 +95,12 @@ class Exclusion(_Record):
 class Revision(_Record):
     """A correction replaces the full state. Withdrawal carries no choice."""
 
-    operation: Literal["correct", "exclude", "withdraw"]
-    replacement: Choice | Exclusion | None
+    operation: Literal["correct", "constrain", "exclude", "withdraw"]
+    replacement: Choice | Constraint | Exclusion | None
 
     @model_validator(mode="after")
     def complete(self):
-        expected = {"correct": Choice, "exclude": Exclusion, "withdraw": type(None)}
+        expected = {"correct": Choice, "constrain": Constraint, "exclude": Exclusion, "withdraw": type(None)}
         if type(self.replacement) is not expected[self.operation]:
             raise ValueError("Creative revision does not match the requested change")
         return self
@@ -95,12 +109,12 @@ class Revision(_Record):
 class Decision(_Record):
     version: Literal["creative_decision_v1"] = "creative_decision_v1"
     sources: tuple[Source, ...] = Field(min_length=2)
-    choice: Choice | Exclusion | None
+    choice: Choice | Exclusion | Constraint | None
 
     @model_validator(mode="after")
     def lineage(self):
-        if len(self.sources) == 2 and not isinstance(self.choice, Choice):
-            raise ValueError("An adoption needs a choice")
+        if len(self.sources) == 2 and self.choice is None:
+            raise ValueError("A decision cannot begin with withdrawal")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):
             raise ValueError("Creative decision crossed scopes")
@@ -159,6 +173,23 @@ def adopt(offers: tuple[Source, ...], gm: Source, selection: Adoption) -> Decisi
     )
 
 
+def extend_constraint(current: Decision, offer: Source, pick: Choice | Constraint) -> Revision | None:
+    """Carry the same offer forward. Only an explicit correction can lift a veto."""
+    prior = current.choice
+    if current.sources[0] != offer or not isinstance(prior, Constraint):
+        return None
+    fields = dict(
+        rejected=tuple(dict.fromkeys((*prior.rejected, *pick.rejected))),
+        unresolved=tuple(dict.fromkeys((*prior.unresolved, *pick.unresolved))),
+    )
+    if isinstance(pick, Constraint):
+        combined = Constraint(**fields)
+        if combined == prior:
+            return None
+        return Revision(operation="constrain", replacement=combined)
+    return Revision(operation="correct", replacement=Choice(adopted=pick.adopted, **fields))
+
+
 def revise(
     current: Decision, *, expected: str, gm: Source, change: Revision
 ) -> Decision:
@@ -166,6 +197,8 @@ def revise(
     change = Revision.model_validate(change)
     if current.choice is None or digest(current) != expected:
         raise ValueError("Stale or withdrawn creative decision")
+    if change.operation == "constrain" and not isinstance(current.choice, Constraint):
+        raise ValueError("Cannot replace a settled choice with a constraint")
     return Decision(sources=(*current.sources, gm), choice=change.replacement)
 
 
@@ -185,6 +218,8 @@ def writer_reference(
         or current.sources != authorized_sources
     ):
         return None
+    if isinstance(current.choice, Constraint):
+        return {"kind": "gm_creative_constraint", **current.choice.model_dump(mode="json")}
     if isinstance(current.choice, Exclusion):
         return {"kind": "gm_scene_exclusion", **current.choice.model_dump(mode="json")}
     return {"kind": "gm_creative_choice", **current.choice.model_dump(mode="json")}

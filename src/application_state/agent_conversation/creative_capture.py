@@ -10,7 +10,7 @@ from application_state.errors import (
 )
 
 from . import creative_store as store, repository
-from .creative_decisions import Adoption, Scope, adopt
+from .creative_decisions import Adoption, Constraint, Decision, Revision, Scope, adopt, extend_constraint
 from .creative_writer import FORMAT, split
 from .dialogue_projection import completed_pair, dialogue_messages, prior_base
 from .native_statement_input import digest
@@ -124,13 +124,12 @@ def _record(conn, turn, scope, proof):
     if not all(offers) or not gm:
         return
     offer = offers[proposal.offer_exchange]
-    if isinstance(proposal.change, Adoption):
-        if conn.execute(
-            "SELECT 1 FROM agent.creative_revision WHERE world_id=%s AND offer_id=%s",
-            (scope.world, offer.turn),
-        ).fetchone():
-            return
-        store.save(conn, scope, adopt(offers, gm, proposal.change), authorize)
+    change = proposal.change
+    if isinstance(change, Adoption) and not conn.execute(
+        "SELECT 1 FROM agent.creative_revision WHERE world_id=%s AND offer_id=%s",
+        (scope.world, offer.turn),
+    ).fetchone():
+        store.save(conn, scope, adopt(offers, gm, change), authorize)
         return
 
     # The selected exchange can be the offer, the GM adoption or a later
@@ -143,6 +142,15 @@ def _record(conn, turn, scope, proof):
     """,
         (scope.world, offer.turn, offer.turn),
     ).fetchall()
+    if not lineages:
+        if isinstance(change, Constraint):
+            choice = change
+        elif isinstance(change, Revision) and change.operation == "exclude":
+            choice = change.replacement
+        else:
+            return
+        store.save(conn, scope, Decision(sources=(offer, gm), choice=choice), authorize)
+        return
     if len(lineages) != 1:
         return
     adoption_id = lineages[0][0]
@@ -152,6 +160,11 @@ def _record(conn, turn, scope, proof):
     visible = {s.turn for s in offers}
     if any(s.turn not in visible for s in head.sources):
         return
+    if isinstance(change, (Adoption, Constraint)):
+        pick = change.choice if isinstance(change, Adoption) else change
+        change = extend_constraint(head, offer, pick)
+        if change is None:
+            return
     store.change(
         conn,
         scope,
@@ -159,5 +172,5 @@ def _record(conn, turn, scope, proof):
         authorize,
         expected=digest(head),
         turn_id=turn.turn_id,
-        revision=proposal.change,
+        revision=change,
     )
