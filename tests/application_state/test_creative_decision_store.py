@@ -259,7 +259,9 @@ def test_library_rechecks_earlier_heads(application_state_dsn):
         forget = send(dsn, service, chat, "Forget that exclusion", "Done")
 
         def revoke_during_read(scope, turn):
-            if turn.turn_id == older.sources[0].turn:
+            # The opening is also authorized while reading the newer head.
+            # Withdraw it only when we reach the older GM adoption itself.
+            if turn.turn_id == older.sources[-1].turn:
                 with psycopg.connect(dsn) as concurrent:
                     store.change(
                         concurrent,
