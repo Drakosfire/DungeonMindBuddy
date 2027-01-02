@@ -293,6 +293,81 @@ def test_recap_first_save_without_graph(tmp_path, monkeypatch, application_state
     assert "Iris" in passage.text and "sunrise" not in passage.text
 
 
+def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
+    from dataclasses import replace
+
+    from application_state.content import pages
+    from application_state.ingest.document_search_work import pending_document_search_work
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import saved_recap_passages as publisher
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    world, page = _committed_source(
+        tmp_path, provisioned=True, markdown="The ferry reached the river tower.\n\nWe crossed at sunset.",
+    )
+    registered = pages.update_page(
+        page.document_id, world_id=world.world_id, expected_revision=page.revision,
+        recap_session=31, recap_campaign_id="river-campaign",
+    )
+
+    def pending():
+        return pending_document_search_work(world_id=world.world_id)
+
+    def authorize(selected):
+        assert selected == world.world_id
+
+    def publish(work, authorize_world=authorize):
+        return publisher.publish_pending_recap(tmp_path, work, authorize_world=authorize_world)
+
+    first, = pending()
+    assert publish(first)
+    assert not pending()
+    with unit_of_work() as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET binding_version = binding_version + 1, status = 'active',
+                   validated_at = '2026-12-11T00:00:00Z', validated_head_revision_id = 'fixture',
+                   initialization_revision_id = 'fixture'
+               WHERE world_id = %s""",
+            (world.world_id,),
+        )
+    stale, = pending()
+    assert stale.binding_recheck and stale.binding_version != first.binding_version
+
+    def deny(_):
+        raise PermissionError("access revoked")
+
+    with monkeypatch.context() as patch:
+        class ReachedSnapshot(Exception):
+            pass
+
+        def snapshot(*args, **kwargs):
+            raise ReachedSnapshot
+
+        patch.setattr(publisher.pages, "_load_exact_snapshot", snapshot)
+        with pytest.raises(PermissionError, match="access revoked"):
+            publish(stale, deny)
+        with pytest.raises(publisher.admission.RetainedRecapBindingMismatch):
+            publish(stale)
+        for other in (replace(stale, object_revision=stale.object_revision + 1),
+                      replace(stale, recap_session=32), replace(stale, binding_version=first.binding_version)):
+            with pytest.raises(ReachedSnapshot):
+                publish(other)
+
+    assert pending() == [stale]
+    snapshot = pages.snapshot_page(page.document_id, world_id=world.world_id)
+    pages.commit_page(
+        page.document_id, "The ferry reached the lantern tower.\n\nWe crossed at sunset.",
+        world_id=world.world_id, expected_revision=registered.page.object_revision,
+        expected_working_copy_revision=snapshot.working_copy_revision,
+    )
+    fresh, = pending()
+    assert not fresh.binding_recheck
+    assert fresh.generation > stale.generation
+    assert publish(fresh)
+    assert not pending()
+
+
 @pytest.mark.parametrize("boundary", ["incomplete", "manual", "revoked"])
 def test_recap_save_requires_complete_authorized_delivery(
     tmp_path, monkeypatch, application_state_dsn, record_core_dsn, boundary,

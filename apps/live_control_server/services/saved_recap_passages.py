@@ -16,7 +16,10 @@ from ..integrations.dungeonmind.native_recap_source_admission import _recap_sour
 from . import native_recap_source_admission as admission
 from .automatic_record_document import _register_intervals
 from .recap_ingest_context import resolve_recap_source_scope
-from .source_artifact_registry import create_recap_source_artifact_from_workspace_document
+from .source_artifact_registry import (
+    build_recap_document_source_identity,
+    create_recap_source_artifact_from_workspace_document,
+)
 
 
 def publish_pending_recap(
@@ -29,6 +32,8 @@ def publish_pending_recap(
     world = work.world_id
     document = str(work.source_id)
     authorize_world(world)
+    if work.binding_recheck:
+        _reject_stale_recap_binding(work, document, campaign, session)
     snapshot, _, _, _, binding = pages._load_exact_snapshot(
         root, document, work.object_revision, work.content_sha256, expected_campaign_id=work.campaign_id,
     )
@@ -79,6 +84,30 @@ def publish_pending_recap(
         _refresh_passages(status, command, snapshot.markdown, check)
         check()
     return complete_document_search_work(work)
+
+
+def _reject_stale_recap_binding(work: DocumentSearchWork, document: str, campaign: str, session: int) -> None:
+    session_id = f"session-{session}"
+    _, _, artifact_id = build_recap_document_source_identity(
+        document_id=document, document_revision=work.object_revision, content_sha256=work.content_sha256,
+        managed_world_id=work.world_id, native_world_id=work.native_world_id,
+        campaign_id=campaign, session_id=session_id,
+    )
+    revisions = get_source_revision_metadata(
+        bindings=[(artifact_id, work.content_sha256)], world_id=work.native_world_id,
+    )
+    if len(revisions) != 1:
+        return
+    revision, = revisions
+    if (revision.source_domain, revision.campaign_id, revision.session_id) != ("recap", campaign, session_id):
+        return
+    admission.reject_stale_retained_binding(
+        world=work.world_id, native_world=work.native_world_id, campaign=campaign, session=session,
+        binding_version=work.binding_version, selection=admission.SourceSelection(
+            source_artifact_id=artifact_id, source_revision_id=revision.source_revision_id,
+            content_sha256=work.content_sha256,
+        ),
+    )
 
 
 def _refresh_passages(status, command, markdown, check):
