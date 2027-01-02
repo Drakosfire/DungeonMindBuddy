@@ -4,7 +4,6 @@ import {SceneTracks} from "./SceneTracks";
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
 import type {Section} from "./storyEdits";
 import {Fragment,useMemo,useState} from "react";
-import type {NativeGraph} from "./nativeGraphDemoApi";
 import type {Paths,Chapter,Segment} from "./graphPaths";
 import "./Story.css";
 
@@ -12,7 +11,7 @@ interface Props {
   initialPlace?:string;
   scope?:string;
   changeFocus?(id:string|null):void;
-  graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
+  graph:{nodes:ReadonlyArray<{id:string;name:string}>}; paths:Paths; initial:string|null; inspect(id:string):void;
 }
 const campaignName=(id:string)=>id.replace(/^.*-c(\d+)$/i,"Campaign $1");
 const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");

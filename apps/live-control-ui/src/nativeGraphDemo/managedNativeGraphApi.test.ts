@@ -1469,3 +1469,23 @@ it("only accepts paths with a matching revision, visible nodes and directed edge
   expect(fetcher).toHaveBeenCalledTimes(6);
   for(let i=0;i<3;i++) await expect(read()).rejects.toThrow(/Connections do not match/);
 });
+
+it("opens sessions before graph registration and refuses stray labels and wrong Worlds",async()=>{
+  const scope={managed_world_id:"managed-a",native_world_id:"native",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claim={id:"a",kind:"event",session:1,category:null,standing:"reported",modality:"completed",
+    predicate:"arrived",uncertainty:null,roles:[["x","actor",0]]};
+  const value={schema:"dmb_native_sessions_v1",scope,claims:[claim],labels:{a:"Arrival",x:"Scout"},
+    groups:[],related:[],narrative:{sessions:[],unplaced:1}};
+  const fetcher=vi.fn<(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>>()
+    .mockResolvedValueOnce(response(value))
+    .mockResolvedValueOnce(response({...value,labels:{a:"Arrival"}}))
+    .mockResolvedValueOnce(response({...value,labels:{...value.labels,y:"Unrelated"}}))
+    .mockResolvedValueOnce(response({...value,scope:{...scope,managed_world_id:"other"}}))
+    .mockResolvedValueOnce(response({...value,narrative:null}));
+  const {api}=createManagedNativeGraphApi("managed-a",{fetcher});
+  const read=()=>api.readSessions!(new AbortController().signal);
+  expect((await read()).labels.get("x")).toBe("Scout");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/live/native-graph-explorer/sessions");
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({managed_world_id:"managed-a"});
+  for(let n=0;n<4;n++)await expect(read()).rejects.toThrow();
+});
