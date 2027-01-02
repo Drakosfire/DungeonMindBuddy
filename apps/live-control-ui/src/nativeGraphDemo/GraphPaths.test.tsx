@@ -107,6 +107,7 @@ it("scopes chronology to current claims and opens an ordered action group",async
   expect(validNarrative({sessions:[{...session,segments:[{...segment,actions:["3"]}]}],unplaced:0},claims)).toBe(false);
   const inspect=vi.fn();
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={inspect}/>);
+  expect(screen.getByText(/Last in group/).closest("summary")).toHaveTextContent("The guard retreats");
   fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"court"}});
   fireEvent.change(screen.getByLabelText("Find events and participants"),{target:{value:"charges"}});
   fireEvent.click(screen.getByText("Courtyard / Gate"));
@@ -170,6 +171,7 @@ it("keeps alternatives and decisions visible and opens other evidence without ex
     positions:Object.fromEntries(members.map((id,index)=>[id,{line:1,scene:"Road",order:"",index}]))}];
   const inspect=vi.fn();
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={inspect}/>);
+  expect(screen.queryByText(/Last in group/)).toBeNull();
   for(const text of ["Two routes remain possible","They plan to wait"]){
     expect(screen.getAllByText(text).some(node=>node.closest("summary"))).toBe(true);
   }
