@@ -4,10 +4,11 @@ from concurrent.futures import Future
 from threading import Lock
 from time import monotonic
 
+from application_state.cli import assert_connection_at_head
 from application_state.graph_support import graph_support_generation
-from application_state.ingest.relation_reviews import current_snapshot
+from application_state.ingest.relation_reviews import read_current_snapshot
 from application_state.ingest.reviewed_facets import current_types
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.unit_of_work import unit_of_work
 from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
 from graph_memory.extraction.corpus_reader.paths import (
     CORPUS_CONTEXT_SCHEMA, admitted_index, indexed_paths, related_pairs,
@@ -130,8 +131,10 @@ def _catalogue(bound, principal, request, stale):
 
 
 def _roles(binding):
-    with checked_unit_of_work() as conn:
-        graph, relations = current_snapshot(
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
+        graph, relations = read_current_snapshot(
             conn,
             world=binding["managed_world_id"],
             native_world=binding["native_world_id"],

@@ -8,7 +8,8 @@ from graph_memory.extraction.corpus_reader.relations import (
     Review,
     project_relations,
 )
-from .role_publication import current_graph
+from .role_decisions import require_active_binding
+from .role_publication import current_graph, graph_at_binding
 
 
 def _proof(p):
@@ -49,8 +50,17 @@ def current_snapshot(
         return graph, _journal(cur, binding, graph, reviews, withdrawals)
 
 
+def read_current_snapshot(conn, *, world, native_world, version):
+    """Read current roles and relationships inside a read-only repeatable snapshot."""
+    binding = world, native_world, version
+    with conn.cursor(row_factory=tuple_row) as cur:
+        require_active_binding(cur, binding)
+        graph = graph_at_binding(cur, binding)
+        return graph, _journal(cur, binding, graph, (), ())
+
+
 def _journal(cur, binding, graph, reviews, withdrawals, *, restoring=False):
-    """Caller holds the active binding lock for this transaction."""
+    """Check reviews within the binding snapshot. Additions require its write lock."""
     cur.execute(
         """SELECT identifier,withdrawn,payload FROM ingest.relation_review
         WHERE world_id=%s AND native_world_id=%s AND binding_version=%s""",
