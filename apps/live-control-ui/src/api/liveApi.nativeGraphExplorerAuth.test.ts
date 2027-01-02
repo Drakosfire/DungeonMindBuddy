@@ -2762,3 +2762,31 @@ it.each([false, true])("protects Creative Direction requests (hosted=%s)", async
     if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "direction-csrf");
   }
 });
+
+
+it("negotiates recent Connections only on hosted Sessions with one exact header", async () => {
+  const transport = await setup();
+  hostedOrigin();
+  const path = "/api/live/native-graph-explorer/sessions";
+  const name = "X-Buddy-Connections-Preview";
+  const body = JSON.stringify({ managed_world_id: "managed-a" });
+  const scope = {managed_world_id:"managed-a",native_world_id:"native",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claim = {id:"a",kind:"event",session:1,category:null,standing:"reported",modality:"completed",
+    predicate:"arrived",uncertainty:null,roles:[["x","actor",0]]};
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({schema:"dmb_native_sessions_preview_v1",scope,claims:[claim],labels:{a:"Arrival",x:"Scout"},groups:[],related:[]}),
+  );
+  const {createManagedNativeGraphApi}=await import("../nativeGraphDemo/managedNativeGraphApi");
+  const {api}=createManagedNativeGraphApi("managed-a");
+  expect((await api.readSessions!(new AbortController().signal,true)).preview).toBe(true);
+  expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get(name)).toBe("1");
+  for(const [target,headers] of [
+    [path,{[name]:"2"}],
+    [path,{[name]:"1",[name.toLowerCase()]:"1"}],
+    [path,[[name,"1"],[name,"1"]]],
+    ["/api/live/native-graph-explorer/graph",{[name]:"1"}],
+  ] as [string,HeadersInit][]){
+    await transport.authenticatedApiFetch(target,{method:"POST",body,headers});
+    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).has(name)).toBe(false);
+  }
+});

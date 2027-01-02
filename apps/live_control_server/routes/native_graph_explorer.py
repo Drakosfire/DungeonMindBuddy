@@ -312,7 +312,7 @@ def graph_sessions(
 ):
     from ..services.native_graph_paths import read_sessions
 
-    read = partial(read_sessions, allow_preview=request.headers.get("x-buddy-connections-preview") == "1")
+    read = partial(read_sessions, allow_preview=request.headers.getlist("x-buddy-connections-preview") == ["1"])
     result = _call(read, body, principal, service_guards_read=True)
     response = _graph_view_response(result, request)
     response.headers.add_vary_header("X-Buddy-Connections-Preview")
