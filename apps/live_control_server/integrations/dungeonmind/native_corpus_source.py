@@ -809,7 +809,7 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
         return entry
 
 
-def cited_workspace_origin(world_id, principal, catalog):
+def _current_cited_entry(world_id, principal, catalog):
     """Check a previously admitted member and its origin at the same current access epoch."""
     authority = catalog.authority
     member = catalog.source
@@ -819,6 +819,25 @@ def cited_workspace_origin(world_id, principal, catalog):
         revision_id=authority.revision_id, repository=turn_source_repository(read_only=True))
     entry = verify_native_corpus_member_access(authority=authority, member=member, principal=principal,
                                               prepared=prepared)
+    return entry
+
+
+def creative_recap_origin(world_id, principal, catalog):
+    """Reauthorize a published recap and return its immutable App producer identity."""
+    entry = _current_cited_entry(world_id, principal, catalog)
+    if (entry is None or not is_recap_artifact(entry.source_artifact)
+            or entry.source_artifact.authority != "primary" or entry.origin is None
+            or entry.origin.namespace != "dungeonbuddy.app-recap-source.v1"
+            or unavailable_pairs(catalog.authority.native_world_id, [entry])):
+        return None
+    from uuid import UUID
+    return entry.origin.object_id, UUID(str(entry.origin.revision_id))
+
+
+def cited_workspace_origin(world_id, principal, catalog):
+    entry = _current_cited_entry(world_id, principal, catalog)
+    if entry is None:
+        return None
     return workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
 
 

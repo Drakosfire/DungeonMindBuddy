@@ -173,6 +173,7 @@ class RevisionReaders:
     graph_claim: Callable
     may_search_pages: Callable[[str], bool]
     verify_successor: Callable | None = None
+    recap_origin: Callable | None = None
 
 
 def _retry_destination(destination, basis):

@@ -63,6 +63,10 @@ def test_grounded_creative_offer(second, application_state_dsn, monkeypatch, tmp
         with psycopg.connect(application_state_dsn) as conn:
             assert authorized_pair(conn, scope, row) is None
             with conn.transaction(force_rollback=True):
+                conn.execute("UPDATE content.page_metadata SET document_class=NULL WHERE work_object_id=%s",
+                             (page.document_id,))
+                assert authorized_pair(conn, scope, row, grounding=access)
+            with conn.transaction(force_rollback=True):
                 conn.execute("UPDATE content.page_metadata SET visibility_state='player_safe' WHERE work_object_id=%s",
                              (page.document_id,))
                 assert authorized_pair(conn, scope, row, grounding=access) is None
@@ -89,3 +93,49 @@ def test_grounded_creative_offer(second, application_state_dsn, monkeypatch, tmp
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "native_pages", request,
         native_pages=pages, first_read="read", review_move="read_source" if second else "finish", retry_probe=inspect,
         message_override="At the harbor festival, what did Névé hide?")
+
+
+@pytest.mark.parametrize("build", [False, True])
+def test_current_recap_requires_current_exact_source(build, application_state_dsn, tmp_path):
+    from hashlib import sha256
+    from uuid import uuid4
+    from application_state.source.repository import insert_source_markdown
+
+    create_world(name="Managed")
+    scope = decision_scope("managed", "a" * 64, hosted=False)
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Session 6",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    text = "A guard paid one copper button."
+    saved = save_page(tmp_path, page.document_id, text)
+    digest = sha256(text.encode()).hexdigest()
+    catalog = SimpleNamespace(authority=SimpleNamespace(native_world_id="managed"),
+        source=SimpleNamespace(registered_campaign_id="winter", session_scope=6,
+                               revision=SimpleNamespace(content_sha256=digest)))
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""UPDATE content.page_metadata SET document_class='recap',
+            recap_campaign_id='winter', recap_session=6 WHERE work_object_id=%s""", (page.document_id,))
+        key = "artifact:recap:build:original" if build else "artifact:recap:original"
+        source = insert_source_markdown(conn, source_artifact_id=key, source_domain="recap",
+            campaign_id="winter", session_id="session-6", world_id="managed", content_sha256=digest,
+            media_type="text/markdown", encoding="utf-8", markdown=text,
+            lineage=dict(workspace_document_id=str(page.document_id), workspace_document_revision=saved.revision)
+            if build else {})
+        origin = (key, source.source_revision_id)
+        def verify(binding=origin):
+            return grounding._current_recap(conn, scope, catalog, binding, True)
+        assert verify()
+        assert not verify((key, uuid4()))
+        assert not verify(("artifact:recap:other", origin[1]))
+        for change in ("recap_campaign_id='summer'", "recap_session=7", "visibility_state='player_safe'"):
+            with conn.transaction(force_rollback=True):
+                conn.execute("UPDATE content.page_metadata SET " + change + " WHERE work_object_id=%s",
+                             (page.document_id,))
+                assert not verify()
+        if build:
+            with conn.transaction(force_rollback=True):
+                conn.execute("UPDATE content.work_object SET object_revision=object_revision+1 WHERE work_object_id=%s",
+                             (page.document_id,))
+                assert not verify()
+        catalog.source.revision.content_sha256 = "0"*64
+        assert not verify()
