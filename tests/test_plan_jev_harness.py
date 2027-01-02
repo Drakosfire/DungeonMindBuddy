@@ -2932,6 +2932,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             location, = [json.loads(call.content) for call in decisions.calls
                          if "target" in json.loads(call.content)["questions"]]
             assert location["state"]["dialogue_reference"] == [row.model_dump() for row in proof.dialogue]
+        if build_placement and placement == "source":
+            from application_state.agent_conversation.document_destination import _discussion
+            import psycopg
+
+            with psycopg.connect(application_state_dsn) as conn:
+                assert _discussion(conn, world, completed.turn_id, completed.completion.answer_context_status,
+                    [segment.model_dump(mode="json") for segment in completed.completion.answer_segments],
+                    outline=True) is None
         assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + int(source) + int(placement == "correct_empty")
         if source:

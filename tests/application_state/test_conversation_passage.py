@@ -3582,7 +3582,7 @@ def test_outline_after_grounded_build_discussion(monkeypatch, mode):
     monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
     result = {"attachments": [{"kind": "completion"}]}
     if mode == "suggestion":
-        result["attachments"].append({"kind": "suggestion"})
+        result["attachments"].append({"kind": "action", "family": "build_authoring", "action_id": str(uuid4())})
     if mode in ("preview", "saved"):
         result["accent_preview" if mode == "preview" else "saved_document"] = {"id": "other"}
     monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: result)
