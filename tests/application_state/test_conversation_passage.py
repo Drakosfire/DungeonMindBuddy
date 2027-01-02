@@ -3561,3 +3561,52 @@ def test_adventure_after_declined_outline_edit(chat, source):
     else:
         assert reply["saved_document"]["plan_scene_id"]
         assert chat.source_outline == dict(title="Shift", markdown=OLD)
+
+
+@pytest.mark.parametrize("mode", ["outline", "ordinary_edit", "suggestion", "preview", "other_action",
+                                  "incomplete", "proposal", "saved", "cited", "partial", "missing",
+                                  "wrong_claim", "pending", "cited_edit", "unverified", "other_effect"])
+def test_outline_after_grounded_build_discussion(monkeypatch, mode):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import document_destination, repository, saved_outcome, types
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
+
+    opening = NativeRetrievalSelectedV1.model_construct(
+        world_action=BUILD_EDIT_WITH_SOURCE if mode != "other_action" else "edit_document",
+        operation="discover_more", selected_handles=[])
+    finish = NativeRetrievalSelectedV1.model_construct(operation="finish_retrieval", selected_handles=[])
+    action = SimpleNamespace(intent=types.WorldQuestionIntentV1.model_construct())
+    events = [opening] if mode == "incomplete" else [opening, finish]
+    prior = types.Turn.model_construct(graph_context_execution=SimpleNamespace(
+        events=events, policy=SimpleNamespace(action=action)))
+    monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
+    result = {"attachments": [{"kind": "completion"}]}
+    if mode == "suggestion":
+        result["attachments"].append({"kind": "action", "family": "build_authoring", "action_id": str(uuid4())})
+    if mode in ("preview", "saved"):
+        result["accent_preview" if mode == "preview" else "saved_document"] = {"id": "other"}
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: result)
+    segments = [{"kind": "proposal" if mode == "proposal" else "discussion"}]
+    context = "discussion"
+    if mode in {"cited", "partial", "missing", "wrong_claim", "pending", "cited_edit", "unverified", "other_effect"}:
+        context = "source_grounded_partial" if mode == "partial" else "source_grounded"
+        segments = [{"kind": "source_passage_claim"}, {"kind": "proposal"}]
+        if mode == "partial":
+            segments.append({"kind": "limitation"})
+        result["build_chat_only"] = mode != "unverified"
+        result["citation_preview"] = {"status": "ready", "native_body_citations": [
+            {"segment_index": 0, "source_name": "Orchard"}]}
+        if mode != "missing":
+            result["attachments"].append({"kind": "citation", "family": "native_body_excerpt",
+                                          "citation_index": 0, "segment_index": int(mode == "wrong_claim")})
+        if mode == "pending":
+            result["attachments"].append({"kind": "action"})
+        if mode == "other_effect":
+            result["saved_document"] = {"id": "other"}
+    pins = document_destination._discussion(None, WORLD, uuid4(), context, segments,
+                                            outline=mode not in {"ordinary_edit", "cited_edit"})
+    if mode in {"cited", "partial"}:
+        assert pins.sources == {"orchard"}
+    else:
+        assert pins == ([] if mode == "outline" else None)

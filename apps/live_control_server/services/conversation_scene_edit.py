@@ -133,7 +133,7 @@ def offer(conn, turn, actor, observed, context, *, page=None):
     else:
         previous = cards.previous(conn, turn, actor, observed)
         from application_state.agent_conversation.document_destination import _recent_save
-        _, history, _, _ = _recent_save(conn, turn, observed, undo=False)
+        _, history, *_ = _recent_save(conn, turn, observed, undo=False)
         pairs = context["completed_exchanges"]
         if [(p["earlier_request"], p["earlier_reply"]) for p in pairs[-len(history):]] != history:
             raise Conflict("Previous insertion missing from admitted conversation")

@@ -48,8 +48,34 @@ def _reference_search(events, choices):
     return searched
 
 
-def _discussion(conn, world, key, context, segments):
-    """Return required page pins, an empty list for plain chat, or None at a boundary."""
+@dataclass(frozen=True)
+class _CitedDiscussion:
+    sources: frozenset[str]
+
+
+def _cited_discussion(outcome, segments):
+    """Only a completed chat-only reply can cite evidence without changing the outline."""
+    preview = outcome.get("citation_preview") or {}
+    if (not outcome.get("build_chat_only") or preview.get("status") != "ready"
+            or outcome.get("user_question") or outcome.get("previous_question")):
+        return None
+    citations = preview.get("native_body_citations") or []
+    attachments = outcome["attachments"]
+    claims = {i for i, part in enumerate(segments) if part["kind"] == "source_passage_claim"}
+    if (not claims or {c["segment_index"] for c in citations} != claims
+            or not attachments or attachments[0]["kind"] != "completion"
+            or len(attachments) != 1 + len(citations)):
+        return None
+    for i, (item, citation) in enumerate(zip(attachments[1:], citations, strict=True)):
+        if (item["kind"] != "citation" or item.get("family") != "native_body_excerpt"
+                or item.get("citation_index") != i or item.get("segment_index") != citation["segment_index"]
+                or not citation.get("source_name")):
+            return None
+    return _CitedDiscussion(frozenset(c["source_name"].casefold() for c in citations))
+
+
+def _discussion(conn, world, key, context, segments, *, outline=False):
+    """Return required page pins, an empty list for plain chat, cited discussion, or None at a boundary."""
     from . import repository, types
     from .build_related_pages import plan_handle, records
     from .native_batch_completion import settled_search_handles
@@ -64,8 +90,15 @@ def _discussion(conn, world, key, context, segments):
     if not isinstance(getattr(execution.policy.action, "intent", None), types.WorldQuestionIntentV1):
         return None
     choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
-    if not choices or type(choices[0]) is not NativeRetrievalSelectedV1 or any(
-            c.world_action or c.preview_capability or c.saved_origin or c.draft_origin
+    if not choices or type(choices[0]) is not NativeRetrievalSelectedV1:
+        return None
+    from .surface_action_catalog import BUILD_EDIT_WITH_SOURCE
+
+    # Only the Adventure reader may follow the preceding saved outline
+    # through a suggestion request that returned only chat.
+    attempted = outline and choices[0].world_action == BUILD_EDIT_WITH_SOURCE
+    if any((c.world_action and not (attempted and c is choices[0]))
+            or c.preview_capability or c.saved_origin or c.draft_origin
             or c.graph_guidance or c.revision_destination for c in choices):
         return None
     reads = records(execution)
@@ -74,7 +107,17 @@ def _discussion(conn, world, key, context, segments):
     # capability or action attachment and remain boundaries below.
     chat_only = (context == ("creative_proposal" if "proposal" in kinds else "discussion")
                  and kinds and kinds <= {"discussion", "proposal"})
-    if not reads:
+    cited_chat = attempted and context in {"source_grounded", "source_grounded_partial"}
+    if attempted:
+        if reads:
+            return None
+        if cited_chat:
+            if not kinds <= {"discussion", "proposal", "source_passage_claim", "limitation"}:
+                return None
+        elif (context != "discussion" or kinds != {"discussion"}
+              or choices[-1].operation != "finish_retrieval" or choices[-1].selected_handles):
+            return None
+    elif not reads:
         direct = len(choices) == 1 and choices[0].operation == "finish_retrieval"
         if not chat_only or not (direct or _reference_search(execution.events, choices)):
             return None
@@ -99,6 +142,11 @@ def _discussion(conn, world, key, context, segments):
         if handles != [plan_handle(read.page)]:
             return None
     outcome = project_saved_turn(prior, client_turn_id=None, retry_context=None, retry_lineage=None)
+    if any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage", "saved_document",
+                                     "prepared_roster", "graph_write_receipt", "document_reversal", "saved_loose_end")):
+        return None
+    if cited_chat:
+        return _cited_discussion(outcome, segments)
     attachments = outcome["attachments"]
     if reads and context == "authored_grounded":
         claims = [i for i, segment in enumerate(segments) if segment["kind"] == "related_page_claim"]
@@ -108,9 +156,7 @@ def _discussion(conn, world, key, context, segments):
                        for item in citations)):
             return None
         attachments = [item for item in attachments if item["kind"] != "citation"]
-    if (not any(outcome.get(k) for k in ("accent_preview", "saved_statblocks", "saved_passage",
-                                             "saved_document", "prepared_roster", "graph_write_receipt"))
-            and [item["kind"] for item in attachments] == ["completion"]):
+    if [item["kind"] for item in attachments] == ["completion"]:
         return [r.page for r in reads]
     return None
 
@@ -158,6 +204,7 @@ def _recent_save(conn, turn, observed, *, undo, outline_actor=None):
     if not first or first[0] != observed:
         raise Conflict("Previous answer changed")
     discussion = []
+    sources = {}
     pins = []
     pending = []
     restored = None
@@ -214,13 +261,16 @@ def _recent_save(conn, turn, observed, *, undo, outline_actor=None):
                     pair = _restored_pair(conn, turn.world_id, key, inverse)
                     discussion.append((pair[0], "") if undo else pair)
                     continue
-            return key, [(user, reply), *reversed(discussion)], restored, pins
+            return key, [(user, reply), *reversed(discussion)], restored, pins, sources
         if not segments:
             break
-        pages = _discussion(conn, turn.world_id, key, context, segments)
+        pages = _discussion(conn, turn.world_id, key, context, segments, outline=bool(outline_actor))
         if pages is None:
             break
-        pins.extend(pages)
+        if isinstance(pages, _CitedDiscussion):
+            sources[len(discussion)] = pages.sources
+        else:
+            pins.extend(pages)
         discussion.append((user, reply))
     raise Conflict("No recent document receipt")
 
@@ -315,13 +365,20 @@ def resolve_undo(conn, turn, actor, observed, *, target, title):
     return _resolve(conn, turn, actor, observed, selector="previous", undo=True, title_hint=title)
 
 
-def _check_discussion(exchanges, titles, document_id):
+def _check_discussion(exchanges, titles, document_id, sources=None):
     # Match the complete catalog together so a shorter nested title does
     # not count as a switch. Separate mentions and duplicate titles still do.
-    for pair in exchanges:
-        for text in pair:
-            if mentioned_pages(text, titles) - {document_id}:
-                raise Conflict("Competing document in discussion")
+    from collections import Counter
+
+    counts = Counter(title.strip().casefold() for title in titles.values() if title) if sources else {}
+    for index, (user, reply) in enumerate(reversed(exchanges)):
+        # Only the assistant can refer to a cited source without switching
+        # targets. Keep the full unaltered history for the writer binding.
+        cited = {name for name in (sources or {}).get(index, ()) if counts.get(name) == 1}
+        other = mentioned_pages(reply, titles) - {document_id}
+        if (mentioned_pages(user, titles) - {document_id}
+                or any(titles[key].casefold() not in cited for key in other)):
+            raise Conflict("Competing document in discussion")
 
 
 def previous_edit_basis(conn, turn, actor, observed, page):
@@ -362,7 +419,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
         return "named", Version.locked(conn, turn.world_id, named), []
     if not observed or (named is None and mentions):
         raise Conflict("No unique document")
-    saved, history, restored, pins = _recent_save(conn, turn, observed, undo=undo, outline_actor=actor if outline else None)
+    saved, history, restored, pins, sources = _recent_save(conn, turn, observed, undo=undo, outline_actor=actor if outline else None)
     if undo:
         # Match button Undo lock order. Lock the selected original before the Page.
         if not conn.execute("""SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s
@@ -390,7 +447,7 @@ def _resolve(conn, turn, actor, observed, *, selector, undo, title_hint=None, li
         prove_restored(original, restored, _intervening(conn, original, restored))
         previous = restored
     _verify_reads(pins, previous)
-    _check_discussion(history[1:], titles, previous.document_id)
+    _check_discussion(history[1:], titles, previous.document_id, sources)
     if named is not None and named != previous.document_id:
         raise Conflict("Named document differs from previous answer")
     if not undo and not prior_change and not isinstance(previous, Version):
