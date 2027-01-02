@@ -234,3 +234,21 @@ it('limits hosted GM edits to the exact owner routes and typed changes',async()=
  expect(fetch).toHaveBeenCalledTimes(3);
  fetch.mock.calls.forEach(call=>expect(new Headers(call[1]?.headers).has('Authorization')).toBe(false));
 });
+
+it('reads a standalone rejection and refuses empty or mixed GM choice shapes',async()=>{
+ vi.stubGlobal('window',{location:{href:'https://buddy.example/build'},dispatchEvent:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
+ const {live,library}=await modules();
+ live.setNativeGraphAccessToken('synthetic-local-token');
+ const entry={adoption_id:id,revision_sha256:'f'.repeat(64),adopted_at:meta.created_at,revised_at:meta.updated_at,
+  can_undo:false,origins:[{conversation:id,turn:'22222222-2222-4222-8222-222222222222',sequence:1},{conversation:id,turn:id,sequence:2}]};
+ const fetch=vi.spyOn(globalThis,'fetch');
+ const load=(choice:object)=>{
+  fetch.mockResolvedValueOnce(Response.json({choices:[{...entry,choice}]}));
+  return library.creativeChoices('world-one',new AbortController().signal);
+ };
+ const constraint={rejected:['Drums'],unresolved:[]};
+ await expect(load(constraint)).resolves.toEqual([{...entry,choice:constraint}]);
+ for(const invalid of [{rejected:[],unresolved:[]},{...constraint,scene:'Gate',avoid:'Drums'}]){
+  await expect(load(invalid)).rejects.toThrow('Invalid creative choices');
+ }
+});
