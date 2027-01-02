@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from application_state.cli import assert_at_head
 from application_state.config import load_runtime_dsn
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.content import repository as content_repo
 from application_state.content.playable_admission import admit_playable_revision
 from application_state.combat_encounters import repository as repo
@@ -222,8 +222,8 @@ def create(*,world_id,request:CreateSceneTemplateRequest,authorize: Callable[[],
 
 
 def read(*,world_id,document_id,scene_id):
-    world_id=_world_id(world_id);dsn=load_runtime_dsn();assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    world_id = _world_id(world_id)
+    with checked_unit_of_work() as conn:
         return read_in_transaction(conn, world_id=world_id, document_id=document_id, scene_id=scene_id)
 
 
