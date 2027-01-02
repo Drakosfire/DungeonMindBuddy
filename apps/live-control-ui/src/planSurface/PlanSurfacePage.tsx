@@ -650,6 +650,9 @@ function worldPlanCardBasisFromSnapshot(
   return { status: "unavailable" };
 }
 
+const PLAN_AUTOSAVE_DELAY_MS = 700;
+const ISOLATED_PLAN_EDIT_DELAY_MS = 350;
+
 function durableTimestamp(value: string | null | undefined): string | null {
   return value && Number.isFinite(Date.parse(value)) ? value : null;
 }
@@ -895,6 +898,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const markdownRef = useRef(initialLocalDraft?.markdown ?? "");
   const serverDigestRef = useRef<string | null>(null);
   const editGenerationRef = useRef(initialLocalDraft?.edit_generation ?? 0);
+  const isolatedBodyEditRef = useRef<{editor: Editor; epoch: number; generation: number} | null>(null);
   const selectionGenerationRef = useRef(0);
   const selectedPlayableEditTargetRef = useRef<SelectedWorldPlanPlayableEditTarget | null>(null);
   const playableEditTargetGenerationRef = useRef(0);
@@ -2513,7 +2517,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     persistEditorDraft(titleRef.current, markdownRef.current, generation);
   };
 
-  const updateVisualDraft = (json: JSONContent, updatedEditor: Editor) => {
+  const updateVisualDraft = (json: JSONContent, updatedEditor: Editor, nativeEdit = false) => {
     let currentFidelityIssues: string[];
     try { currentFidelityIssues = getLiveFidelityWarnings(json); }
     catch { retainVisualEdit(json, "Could not check the current formatting."); return; }
@@ -2573,10 +2577,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     }
     if (!visualRef.current && next === markdownRef.current
       && presentationFingerprint(nextPresentation) === presentationFingerprint(presentationRef.current)) return;
+    // A clean, committed card can use a shorter idle wait. Once it is dirty,
+    // continued typing uses the normal window even if the next pause is longer.
+    const isolatedEdit = nativeEdit && !updatedEditor.view.composing && !composing && !visualRef.current
+      && !savingRef.current && !pendingWriteRef.current && !authoringHoldRef.current
+      && !!documentIdRef.current && savedBasis.status === "verified" && savedBasis.revision === revisionRef.current
+      && !presentationRef.current && !serverPresentationRef.current && !nextPresentation
+      && titleRef.current === serverTitleRef.current && markdownRef.current === serverMarkdownRef.current;
     if (visualRef.current) replaceVisualDraft(null);
     updateLayout(nextPresentation && { presentation: nextPresentation });
     markdownRef.current = next;
     const generation = ++editGenerationRef.current;
+    isolatedBodyEditRef.current = isolatedEdit
+      ? {editor:updatedEditor, epoch:selectionEpochRef.current, generation} : null;
     const pendingRecovery = (pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current;
     setAutoSavePaused(pendingRecovery);
     setMarkdownState({ markdown: next, validated: next ? { editorIdentity, imported: nextImport } : undefined });
@@ -2641,13 +2654,23 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     const targetDocumentId = documentId;
     const targetDraftId = localDraftId;
     const generation = editGenerationRef.current;
-    const timer = window.setTimeout(() => {
+    const isolatedEdit = isolatedBodyEditRef.current;
+    const useShortDelay = isolatedEdit?.epoch === epoch && isolatedEdit.generation === generation
+      && isolatedEdit.editor === editorRef.current;
+    let timer: number;
+    const saveWhenIdle = () => {
       if (!selectedViewIsCurrent(epoch, targetDocumentId)
         || localDraftIdRef.current !== targetDraftId
         || editGenerationRef.current !== generation
         || savingRef.current || authoringHoldRef.current !== null) return;
+      const currentEditor = editorRef.current;
+      if (useShortDelay && currentEditor && !currentEditor.isDestroyed && currentEditor.view.composing) {
+        timer = window.setTimeout(saveWhenIdle, PLAN_AUTOSAVE_DELAY_MS);
+        return;
+      }
       void saveRef.current(false);
-    }, 700);
+    };
+    timer = window.setTimeout(saveWhenIdle, useShortDelay ? ISOLATED_PLAN_EDIT_DELAY_MS : PLAN_AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [visualDraft, autoSavePaused, createUncertain, documentId, fidelityBlocked, localDraftId,
     markdown, presentation, recoveryConflict, saving, status, title, uncertainCreateDraft, worldId]);
@@ -3891,7 +3914,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
               dataTestId="world-owned-plan-markdown-editor"
               onUpdate={(json: JSONContent, updatedEditor: Editor, meta) => {
                 if (!meta.programmatic && !switchingDocumentRef.current && status === "ready" && updatedEditor === editorRef.current && isCurrentEditTarget(true)) {
-                  updateVisualDraft(json, updatedEditor);
+                  updateVisualDraft(json, updatedEditor, true);
                 }
               }}
             >

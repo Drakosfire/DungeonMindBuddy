@@ -4822,7 +4822,7 @@ it("keeps the focused Adventure discussion reader across an unchanged autosave a
   expect(pending.read()).toBeNull();
 });
 
-it("autosaves a changed Plan after a quiet period and shows the committed server timestamp", async () => {
+it("autosaves an isolated saved Plan body edit after 350 ms and shows the committed timestamp", async () => {
   const record = mockSavedPlanForAgent();
   const {prepare, commit} = mockPlanAutosave(record);
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
@@ -4839,7 +4839,7 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
   fireEvent.input(editorSurface.querySelector("[contenteditable]")!, {
     target: { textContent: "The Plan is safely autosaved." },
   });
-  await act(async () => { await vi.advanceTimersByTimeAsync(699); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(349); });
   expect(prepare).not.toHaveBeenCalled();
 
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
@@ -4857,6 +4857,60 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
   );
   expect(postGraph).not.toHaveBeenCalled();
   expect(postTurn).not.toHaveBeenCalled();
+});
+
+it("defers an isolated Plan autosave during text composition", async () => {
+  const record = mockSavedPlanForAgent();
+  const {prepare, commit} = mockPlanAutosave(record);
+  render(
+    <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
+      <VerifiedPlanPage />
+    </SelectedWorldProvider>,
+  );
+  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+  await waitFor(() => expect(screen.getByText("Saved", {exact: true})).toBeInTheDocument());
+  const element = surface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  vi.useFakeTimers();
+  await act(async () => { element.editor.commands.insertContent("A native edit."); });
+  const composing = vi.spyOn(element.editor.view, "composing", "get").mockReturnValue(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(prepare).not.toHaveBeenCalled();
+
+  composing.mockReturnValue(false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(699); });
+  expect(prepare).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    markdown: expect.stringContaining("A native edit."),
+  }));
+  expect(commit).toHaveBeenCalledOnce();
+});
+
+it("keeps a typing burst together after the first saved Plan body edit", async () => {
+  const record = mockSavedPlanForAgent();
+  const {prepare, commit} = mockPlanAutosave(record);
+  render(
+    <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
+      <VerifiedPlanPage />
+    </SelectedWorldProvider>,
+  );
+  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+  await waitFor(() => expect(screen.getByText("Saved", {exact: true})).toBeInTheDocument());
+  const editor = surface.querySelector("[contenteditable=true]")!;
+  vi.useFakeTimers();
+  fireEvent.input(editor, {target: {textContent: "Three"}});
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  fireEvent.input(editor, {target: {textContent: "Three card"}});
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(prepare).not.toHaveBeenCalled();
+  fireEvent.input(editor, {target: {textContent: "Three card edits."}});
+  await act(async () => { await vi.advanceTimersByTimeAsync(699); });
+  expect(prepare).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    markdown: expect.stringContaining("Three card edits."),
+  }));
+  expect(commit).toHaveBeenCalledOnce();
 });
 
 it.each([false,true])("keeps edits made during an in-flight autosave dirty and saves them afterward (unfinished %s)", async unfinished => {
