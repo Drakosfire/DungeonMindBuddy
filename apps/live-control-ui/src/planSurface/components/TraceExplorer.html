@@ -615,6 +615,30 @@ function instructionLayers(box,call,body){
   })
  }
 }
+function creativeRecall(box,call,body){
+ const receipt=list(trace.exchange?.creative_recalls).find(r=>r?.provider_attempt_id===call.provider_attempt_id)
+ const choice=parse(body?.input?.[0]?.content)?.creative_reference
+ if(!receipt&&!obj(choice))return
+ element(box,'h3','Private GM preparation')
+ if(receipt?.selection==='unique_brief_overlap_v1'){
+  element(box,'p','The original GM brief was the unique best match with at least two shared terms. Only the current choice was selected from that chat.')
+  const origins=list(receipt.origins)
+  fold(box,'Origin · messages '+origins.map(o=>o?.sequence).join(', '),node=>{
+   for(const row of origins)element(node,'p','Conversation '+row?.conversation+' · message '+row?.sequence+' · turn '+row?.turn)
+   element(node,'small','Revision · '+receipt.decision_sha256)
+  })
+ }else element(box,'p','Selection and origin unavailable in this capture.','note')
+ if(!obj(choice)){
+  element(box,'p',body?'No creative reference found in the first input frame.':'Writer input unavailable.','note')
+  return
+ }
+ element(box,'strong',call.phase==='known_not_sent'?'Prepared only':'Recorded writer input')
+ for(const [key,title] of [['adopted','Adopted'],['rejected','Rejected'],['unresolved','Still open'],['scene','Scene'],['avoid','Avoid']]){
+  const values=Array.isArray(choice[key])?choice[key]:[choice[key]]
+  for(const text of values)if(typeof text==='string')element(box,'p',title+' · '+text,'prose')
+ }
+ element(box,'small','Compare with the reply below. Presence in the request establishes neither use nor an event in play.')
+}
 function inspectModel(box,s){
  const {call,body,output}=s
  const questions=body?.questions,answers=output?.answers
@@ -624,6 +648,7 @@ function inspectModel(box,s){
   if(!parse(call.response)?.answers&&answers)element(box,'p','Selections from the recorded interpretation.','note')
   otherVotes(box,questions,answers)
  }else{
+  creativeRecall(box,call,body)
   instructionLayers(box,call,body)
   const frames=Array.isArray(body?.input)?body.input:list(body?.messages)
   if(!writerInput(box,body,frames)){

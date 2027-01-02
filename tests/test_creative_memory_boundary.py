@@ -369,6 +369,13 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
         results = reads()
         assert [r.status_code for r in results] == [200] * 4
         assert all("silver mirror" in r.text for r in results[1:])
+        [recall] = attempt["exchange"]["creative_recalls"]
+        assert recall["provider_attempt_id"] == provider
+        assert recall["origins"] == latest["origins"]
+        assert recall["decision_sha256"] == latest["revision_sha256"]
+        assert recall["selection"] == "unique_brief_overlap_v1"
+        assert results[1].json()["trace"]["exchange"]["creative_recalls"] == [recall]
+        assert "silver mirror" not in str(recall)
         user.subject = "other"
         assert [r.status_code for r in reads()] == [404] * 4
         user.subject = "test"

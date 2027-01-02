@@ -104,6 +104,14 @@ export function buddyTraceText(trace: BuddyTurnContextTrace, bundle?: TraceExpor
     '## Buddy',
     utterance(trace.terminal_status === 'completed' ? exchange?.assistant_text : null,
       trace.terminal_status === 'completed' ? 'Saved reply unavailable.' : 'No completed reply for this attempt.'),
+    ...(bundle?.trace.exchange?.creative_recalls ?? []).flatMap(item => [
+      '## Private GM preparation',
+      'Writer request · ' + item.provider_attempt_id,
+      'The original GM brief was the unique best match with at least two shared terms. Only the current choice was selected from that chat.',
+      ...item.origins.map(source => 'Conversation ' + source.conversation + ' · message ' + source.sequence + ' · turn ' + source.turn),
+      'Revision · ' + item.decision_sha256,
+      'Check creative_reference in the writer input and compare it with the reply. Selection alone cannot establish use or an event in play.',
+    ]),
     ...(saved && saved.turn_id === trace.turn_id && bundle?.trace.terminal_status === 'completed' ? [
       'encounter_id' in saved ? '## Saved Combat note' : 'run_id' in saved ? '## Saved Play field' : 'kind' in saved ? '## Saved chat draft' : '## Saved document',
       utterance([saved.change.before ?? 'Created', saved.change.after].join(' → '), ''),

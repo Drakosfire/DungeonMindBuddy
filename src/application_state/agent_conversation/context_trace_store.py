@@ -594,10 +594,11 @@ class TurnContextTraceStore:
                     (turn_id,),
                 ).fetchall()
             active, conversation, active_receipt, attempt, status, user, assistant, opening = turn
+            recalls = {}
             if trace_owner is not None:
                 from .creative_recall import check_trace_access
 
-                check_trace_access(
+                recalls = check_trace_access(
                     conn, world_id, turn_id, conversation,
                     (active, opening["execution"] if opening else None), trace_owner,
                 )
@@ -649,6 +650,10 @@ class TurnContextTraceStore:
                     "exchange": TraceExchange(
                         user_text=user, assistant_text=assistant if answered else None,
                         saved_document=document if answered else None,
+                        creative_recalls=tuple(
+                            recalls[item.provider_attempt_id] for item in trace.observations
+                            if isinstance(item, TracePromptReference) and item.provider_attempt_id in recalls
+                        ),
                     )
                     if include_exchange else None,
                     "writer_evidence_sequences": _writer_evidence_sequences(trace, execution, next_start),
