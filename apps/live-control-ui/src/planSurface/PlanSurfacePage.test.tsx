@@ -17,6 +17,8 @@ vi.mock("../api/buildDocumentProposalApi", async original => ({
 
 import * as liveApi from "../api/liveApi";
 import * as hostedAuth from "../auth/HostedAuthGate";
+import * as looseEndsApi from "../adventure/looseEnds/looseEndsApi";
+import * as opportunitiesApi from "../adventure/looseEnds/opportunitiesApi";
 import { BrowserReplyTiming } from "../agentInteraction/browserReplyTiming";
 import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownSafety from "../tiptap/markdown/semanticMarkdownSafety";
@@ -4792,6 +4794,74 @@ function mockPlanAutosave(record: ReturnType<typeof mockSavedPlanForAgent>) {
   );
   return {prepare, commit, singleSave};
 }
+
+it("keeps the same scene's cues through autosave and uses the new saved revision for suggestions", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const {singleSave} = mockPlanAutosave(record);
+  const save = singleSave.getMockImplementation()!;
+  let finishSave!: () => void;
+  const saveWait = new Promise<void>(resolve => { finishSave = resolve; });
+  singleSave.mockImplementationOnce(async request => {
+    await saveWait;
+    return save(request);
+  });
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "local_operator", subject: null, displayName: null,
+  });
+  const pins = vi.spyOn(looseEndsApi, "listScenePins").mockImplementation(async target =>
+    target.sceneId === "scene:arrival" ? [{ thread_id: "thread", title: "Borrowed key", cue: "Ask the keeper." }] : [],
+  );
+  const cues = vi.spyOn(opportunitiesApi, "listIdeaCues").mockImplementation(async target =>
+    target.sceneId === "scene:arrival" ? [{ cue_id: "idea", title: "A warm lantern", cue: "Light spills under the door." }] : [],
+  );
+  let finishOldSuggestion!: (result: opportunitiesApi.Suggestions) => void;
+  const suggest = vi.spyOn(opportunitiesApi, "suggestOpportunities")
+    .mockImplementationOnce(() => new Promise(resolve => { finishOldSuggestion = resolve; }))
+    .mockResolvedValue({ scene_title: "Current scene", reviewed_recaps: 0, suggestions: [] });
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <VerifiedPlanPage />
+  </SelectedWorldProvider>);
+
+  const panel = await screen.findByRole("complementary", {name: "Private loose end cues"});
+  await within(panel).findByText("A warm lantern");
+  expect(within(panel).getByText("Borrowed key")).toBeInTheDocument();
+  const find = within(panel).getByRole("button", {name: "Find opportunities"});
+  fireEvent.click(find);
+  const oldSignal = suggest.mock.calls[0][3];
+  expect(suggest.mock.calls[0][2]).toMatchObject({ sceneId: "scene:arrival", sourceRevision: 7 });
+
+  const card = screen.getByRole("region", {name: "Focused card"});
+  const editor = (card.querySelector(".ProseMirror") as HTMLElement & {editor: Editor}).editor;
+  vi.useFakeTimers({toFake: ["setTimeout", "clearTimeout"]});
+  await act(async () => { editor.commands.insertContent("Watch the gate. "); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(singleSave).toHaveBeenCalledOnce();
+  expect(screen.getByRole("complementary", {name: "Private loose end cues"})).toBe(panel);
+  expect(within(panel).getByText("A warm lantern")).toBeInTheDocument();
+  expect(find).toBeDisabled();
+  expect(within(panel).getByRole("button", {name: "Unpin Borrowed key"})).toBeDisabled();
+  expect(oldSignal.aborted).toBe(true);
+
+  await act(async () => { finishSave(); });
+  expect(screen.getByRole("complementary", {name: "Private loose end cues"})).toBe(panel);
+  expect(find).toBeEnabled();
+  expect(pins).toHaveBeenCalledOnce();
+  expect(cues).toHaveBeenCalledOnce();
+  await act(async () => {
+    finishOldSuggestion({ scene_title: "Retired scene", reviewed_recaps: 0, suggestions: [] });
+    fireEvent.click(find);
+  });
+  expect(suggest.mock.calls[1][2]).toMatchObject({ sceneId: "scene:arrival", sourceRevision: 9 });
+  expect(within(panel).getByText(/Saved scene · Current scene/)).toBeInTheDocument();
+  expect(within(panel).queryByText(/Retired scene/)).not.toBeInTheDocument();
+
+  await act(async () => { fireEvent.click(screen.getByRole("button", {name: "Next card"})); });
+  const nextPanel = screen.getByRole("complementary", {name: "Private loose end cues"});
+  expect(nextPanel).not.toBe(panel);
+  expect(within(nextPanel).queryByText("A warm lantern")).not.toBeInTheDocument();
+  expect(pins.mock.calls[1][0]).toMatchObject({ sceneId: "scene:warehouse" });
+  expect(cues.mock.calls[1][0]).toMatchObject({ sceneId: "scene:warehouse" });
+});
 
 it("keeps the focused Adventure discussion reader across an unchanged autosave and retires it on navigation", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
