@@ -605,3 +605,23 @@ it('keeps the chosen source focused when the initial library list arrives late',
  expect(screen.queryByText('Current question')).toBeNull();
  expect(document.activeElement).toHaveTextContent('Archived question');
 });
+
+it('edits a rejection without inventing a positive choice',async()=>{
+ const entry={...prep,choice:{rejected:['Drums'],unresolved:['Who rings the bell?']}};
+ const load=vi.mocked(api.creativeChoices).mockResolvedValueOnce([entry]).mockResolvedValueOnce([]);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'GM choices'}));
+ await screen.findByText('Ruled out');
+ fireEvent.click(screen.getByRole('button',{name:'Edit'}));
+ expect(screen.queryByLabelText('Use in prep')).toBeNull();
+ const field=screen.getByLabelText('Leave out 1');
+ const save=screen.getByRole('button',{name:'Save choice'}) as HTMLButtonElement;
+ fireEvent.change(field,{target:{value:'  '}});
+ expect(save.disabled).toBe(true);
+ fireEvent.change(field,{target:{value:'Loud drums'}});
+ fireEvent.click(save);
+ await screen.findByText('No choices recorded here yet.');
+ expect(load.mock.calls[1][2]).toEqual({entry,operation:'correct',replacement:{
+   rejected:['Loud drums'],unresolved:['Who rings the bell?']}});
+});

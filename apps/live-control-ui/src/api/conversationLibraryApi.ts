@@ -718,7 +718,8 @@ function validSavedStatblockPdfSources(value: unknown, world: string): boolean {
       && typeof item.evidence_ref_id === 'string' && /^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(item.evidence_ref_id));
 }
 
-export type CreativeChoice = {adopted:string; rejected:string[]; unresolved:string[]} | {scene:string; avoid:string};
+type CreativeLimits = {rejected:string[]; unresolved:string[]};
+export type CreativeChoice = (CreativeLimits & {adopted?:string}) | {scene:string; avoid:string};
 export type CreativeEntry = {
   adoption_id:string; revision_sha256:string; adopted_at:string; revised_at:string; can_undo:boolean;
   origins:{conversation:string; turn:string; sequence:number}[]; choice:CreativeChoice;
@@ -735,7 +736,11 @@ function validEntry(entry:CreativeEntry) {
     && typeof entry.can_undo==='boolean' && [entry.adopted_at,entry.revised_at].every(d=>text(d)&&Number.isFinite(Date.parse(d)))
     && Array.isArray(entry.origins) && entry.origins.length>=2 && entry.origins[1]?.turn===entry.adoption_id
     && entry.origins.every(o=>uuid(o?.conversation)&&uuid(o.turn)&&Number.isInteger(o.sequence)&&o.sequence>0)
-    && c && ('adopted' in c ? text(c.adopted)&&lines(c.rejected)&&lines(c.unresolved) : text(c.scene)&&text(c.avoid));
+    && c && typeof c==='object' && ('scene' in c
+      ? Object.keys(c).length===2 && text(c.scene) && text(c.avoid)
+      : lines(c.rejected) && lines(c.unresolved) && ('adopted' in c
+        ? Object.keys(c).length===3 && text(c.adopted)
+        : Object.keys(c).length===2 && c.rejected.length>0));
 }
 export async function creativeChoices(world:string,signal:AbortSignal,change?:CreativeChange):Promise<CreativeEntry[]>{
   const url=path(world)+'/creative-decisions';
