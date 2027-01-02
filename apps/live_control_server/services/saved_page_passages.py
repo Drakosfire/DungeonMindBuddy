@@ -29,7 +29,7 @@ def support_spans(body: bytes):
     limit = min(MAX_NATIVE_TEXT_PASSAGE_BYTES, recap_coverage_limit(len(body)))
     if not limit:
         return
-    for start, end in passage_ranges(body, 0, len(body), limit):
+    for start, end in passage_ranges(body, 0, len(body), limit, preserve_words=True):
         yield NativeTextEvidenceSpanRequestV1(
             client_ref=f"page-passage-v1:{start}:{end}", evidence_role="support",
             start_byte=start, end_byte=end,
