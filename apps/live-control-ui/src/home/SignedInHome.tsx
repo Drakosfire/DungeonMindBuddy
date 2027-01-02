@@ -31,6 +31,7 @@ export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: b
     : world.kind === "managed" && world.worldId === requestedWorldId
       ? {
         worldName: world.name,
+        worldId: world.worldId,
         href: remembered?.worldId === world.worldId ? remembered.href : worldScopedSurfaceHref("/build", world.worldId),
       }
       : null;
@@ -43,7 +44,7 @@ export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: b
 export function WorldWelcome({ route, createWorld, continuation }: {
   route?: string;
   createWorld?: boolean;
-  continuation?: { href: string; worldName: string } | null;
+  continuation?: { href: string; worldName: string; worldId?: string } | null;
 }) {
   const [surface, title, prompt] = route && isWorkspaceStartRoute(route) ? starts[route]
     : [null, route ? "Open a World" : "Welcome back", null];
@@ -56,6 +57,8 @@ export function WorldWelcome({ route, createWorld, continuation }: {
       {continuation && <a className="signed-in-home__continue" href={continuation.href} onClick={interceptPrimaryNavigationClick}>
         <span aria-hidden="true">▶</span> Continue {continuation.worldName}
       </a>}
+      {continuation?.worldId && <a key={continuation.worldId} className="signed-in-home__continue signed-in-home__sessions"
+        href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=sessions"}>Open sessions in {continuation.worldName}</a>}
       <WorldSelector homeActions selectionPath={route ? undefined : "/build"} creationPath="/build" openForCreation={createWorld} />
     </div>
   </main>;

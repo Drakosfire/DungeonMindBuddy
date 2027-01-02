@@ -1,15 +1,24 @@
 """Publish the committed recap binding without requesting semantic extraction."""
 
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
+
+from psycopg.conninfo import make_conninfo
 
 from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_source_catalog import open_record_source_catalog_if_active
 
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
+from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
+from application_state.ingest import service as ingest
 from application_state.ingest.document_search_work import DocumentSearchWork, complete_document_search_work
+from application_state.source import repository as sources
 from application_state.source.service import get_source_revision_metadata
+from application_state.source.types import SourceRevisionMetadata
+from application_state.unit_of_work import unit_of_work
 from ..integrations.dungeonmind import native_world_source_admission as pages
 from ..integrations.dungeonmind import native_registry_source as native
 from ..integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
@@ -33,7 +42,7 @@ def publish_pending_recap(
     document = str(work.source_id)
     authorize_world(world)
     if work.binding_recheck:
-        _reject_stale_recap_binding(work, document, campaign, session)
+        _reject_stale_recap_binding(work, campaign, session)
     snapshot, _, _, _, binding = pages._load_exact_snapshot(
         root, document, work.object_revision, work.content_sha256, expected_campaign_id=work.campaign_id,
     )
@@ -86,28 +95,83 @@ def publish_pending_recap(
     return complete_document_search_work(work)
 
 
-def _reject_stale_recap_binding(work: DocumentSearchWork, document: str, campaign: str, session: int) -> None:
-    session_id = f"session-{session}"
+def _recap_source_key(work: DocumentSearchWork, campaign: str, session: int) -> tuple[str, str]:
     _, _, artifact_id = build_recap_document_source_identity(
-        document_id=document, document_revision=work.object_revision, content_sha256=work.content_sha256,
+        document_id=str(work.source_id), document_revision=work.object_revision, content_sha256=work.content_sha256,
         managed_world_id=work.world_id, native_world_id=work.native_world_id,
-        campaign_id=campaign, session_id=session_id,
+        campaign_id=campaign, session_id=f"session-{session}",
     )
-    revisions = get_source_revision_metadata(
-        bindings=[(artifact_id, work.content_sha256)], world_id=work.native_world_id,
-    )
+    return artifact_id, work.content_sha256
+
+
+def _retained_selection(
+    revisions: list[SourceRevisionMetadata], campaign: str, session: int,
+) -> admission.SourceSelection | None:
     if len(revisions) != 1:
-        return
+        return None
     revision, = revisions
-    if (revision.source_domain, revision.campaign_id, revision.session_id) != ("recap", campaign, session_id):
-        return
-    admission.reject_stale_retained_binding(
-        world=work.world_id, native_world=work.native_world_id, campaign=campaign, session=session,
-        binding_version=work.binding_version, selection=admission.SourceSelection(
-            source_artifact_id=artifact_id, source_revision_id=revision.source_revision_id,
-            content_sha256=work.content_sha256,
-        ),
+    if (revision.source_domain, revision.campaign_id, revision.session_id) != ("recap", campaign, f"session-{session}"):
+        return None
+    return admission.SourceSelection(
+        source_artifact_id=revision.source_artifact_id, source_revision_id=revision.source_revision_id,
+        content_sha256=revision.content_sha256,
     )
+
+
+def _reject_stale_recap_binding(work: DocumentSearchWork, campaign: str, session: int) -> None:
+    revisions = get_source_revision_metadata(
+        bindings=[_recap_source_key(work, campaign, session)], world_id=work.native_world_id,
+    )
+    selection = _retained_selection(revisions, campaign, session)
+    if selection is not None:
+        admission.reject_stale_retained_binding(
+            world=work.world_id, native_world=work.native_world_id, campaign=campaign, session=session,
+            binding_version=work.binding_version, selection=selection,
+        )
+
+
+def stale_recap_bindings(work_items: list[DocumentSearchWork]) -> list[DocumentSearchWork]:
+    """Prove old binding-only work can defer without loading saved text."""
+    requests = []
+    for work in work_items:
+        campaign, session = work.recap_campaign_id, work.recap_session
+        if work.binding_recheck and campaign and session:
+            key = (work.native_world_id, *_recap_source_key(work, campaign, session))
+            requests.append((work, campaign, session, key))
+    if not requests:
+        return []
+
+    selected = []
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=2)) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        # This speculative read runs between fresh-save hint checks.
+        conn.execute("SET LOCAL statement_timeout = '750ms'")
+        assert_connection_at_head(conn)
+        matches = defaultdict(list)
+        for row in sources.get_source_revision_metadata_by_world(
+            conn, bindings=list(dict.fromkeys(key for _, _, _, key in requests)),
+        ):
+            matches[(row.world_id, row.source_artifact_id, row.content_sha256)].append(row)
+        for work, campaign, session, key in requests:
+            selection = _retained_selection(matches[key], campaign, session)
+            if selection is None:
+                continue
+            run_id = admission.retained_binding_run_id(
+                world=work.world_id, native_world=work.native_world_id, campaign=campaign, session=session,
+                selection=selection,
+            )
+            selected.append((work, campaign, session, run_id))
+        runs = ingest.read_extraction_runs_by_id(conn, list({item[3] for item in selected}))
+    stale = []
+    for work, campaign, session, run_id in selected:
+        run = runs.get(run_id)
+        if run is None:
+            continue
+        try:
+            admission._retained_record(run, work.world_id, campaign, session, expected_binding_version=work.binding_version)
+        except admission.RetainedRecapBindingMismatch:
+            stale.append(work)
+    return stale
 
 
 def _refresh_passages(status, command, markdown, check):

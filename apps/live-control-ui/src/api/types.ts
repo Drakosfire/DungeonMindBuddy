@@ -3232,6 +3232,14 @@ export interface AuthoredPageSaveRequest extends Pick<
   expected_working_copy_revision: number | null;
 }
 
+export interface PlanEditorSaveRequest {
+  document_id: string;
+  world_id: string;
+  title: string;
+  markdown: string;
+  expected_revision: number;
+}
+
 export interface TiptapMarkdownWriteCommitResponse {
   layout_writer_profile?: "dmb_page_layout_writer_v1";
   schema_version: "dmb_tiptap_markdown_write_commit_v1" | "dmb_tiptap_markdown_write_commit_v2";

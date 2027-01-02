@@ -7,6 +7,7 @@ import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRe
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
 
 export const AUTHORED_PAGE_SAVE_PATH = "/api/live/tiptap/markdown-write/page-save";
+export const PLAN_EDITOR_SAVE_PATH = "/api/live/tiptap/markdown-write/plan-save";
 
 const baseUrl = (import.meta.env.VITE_LIVE_API_BASE_URL as string | undefined) ?? "";
 let nativeGraphAccessToken: string | null = null;
@@ -275,6 +276,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     "/api/live/native-graph-explorer/find",
     "/api/live/native-graph-explorer/recent-connections",
     "/api/live/native-graph-explorer/paths",
+    "/api/live/native-graph-explorer/sessions",
     "/api/live/native-graph-explorer/mentions/search",
     "/api/live/native-graph-explorer/prepare",
     "/api/live/native-graph-explorer/confirm",
@@ -363,7 +365,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     || pathname === "/api/live/threats/query-hydration") return true;
 
   const payload = requestBodyRecord(body);
-  if (/^\/api\/live\/tiptap\/markdown-write\/(prepare|commit)$/.test(pathname)
+  if (/^\/api\/live\/tiptap\/markdown-write\/(prepare|commit|plan-save)$/.test(pathname)
     && typeof payload?.markdown === 'string' && payload.markdown.includes('dmb-media:')) return true;
   return false;
 }
@@ -392,6 +394,7 @@ const HOSTED_EXPLORER_PATHS = new Set([
   "/api/live/native-graph-explorer/find",
   "/api/live/native-graph-explorer/recent-connections",
   "/api/live/native-graph-explorer/paths",
+  "/api/live/native-graph-explorer/sessions",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-explorer/prepare",
   "/api/live/native-graph-explorer/confirm",
@@ -544,6 +547,13 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       && typeof body.world_id === "string" && Boolean(body.world_id) && typeof body.markdown === "string"
       && Number.isSafeInteger(body.expected_revision)
       && (body.expected_working_copy_revision === null || Number.isSafeInteger(body.expected_working_copy_revision));
+  }
+  if (path === PLAN_EDITOR_SAVE_PATH) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && typeof body?.document_id === "string" && Boolean(body.document_id)
+      && typeof body.world_id === "string" && Boolean(body.world_id)
+      && typeof body.title === "string" && Boolean(body.title.trim())
+      && typeof body.markdown === "string" && Number.isSafeInteger(body.expected_revision);
   }
   if (path === "/api/live/tiptap/markdown-write/prepare" || path === "/api/live/tiptap/markdown-write/commit") {
     const body = requestBodyRecord(init?.body);
@@ -1482,7 +1492,8 @@ function apiRequestTarget(
     || !isNativeManualTransport(path, requestBodyRecord(init?.body)))) {
     throw new LiveApiError("Native manual requests require an exact relative path and matching original packet.", 0);
   }
-  const graphSurface = normalizedPath === AUTHORED_PAGE_SAVE_PATH || manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
+  const graphSurface = normalizedPath === AUTHORED_PAGE_SAVE_PATH || normalizedPath === PLAN_EDITOR_SAVE_PATH
+    || manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/draft-reply/.test(normalizedPath)
     || normalizedPath.startsWith("/api/live/extract-promote/native-recap-context")
     || normalizedPath.startsWith("/api/live/source-statements/extend-evidence")
@@ -2014,6 +2025,7 @@ const nativeGraphQueries = new Set([
   "/api/live/native-graph-explorer/find",
   "/api/live/native-graph-explorer/recent-connections",
   "/api/live/native-graph-explorer/paths",
+  "/api/live/native-graph-explorer/sessions",
   "/api/live/native-graph-explorer/mentions/search",
   "/api/live/native-graph-inspection/catalog",
   "/api/live/native-graph-inspection/read",

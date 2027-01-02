@@ -2,15 +2,19 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from gzip import compress
 from threading import Lock
 from hashlib import sha256
 from itertools import count
 import re
-from time import perf_counter
+from time import perf_counter, time_ns
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic_core import to_json
+from starlette.background import BackgroundTask
 
 from application_state.world_catalog.service import reuse_world_read_connection
 
@@ -30,6 +34,7 @@ from apps.live_control_server.services.agent_graph_auth import (
 )
 from apps.live_control_server.services import native_graph_display as display
 from apps.live_control_server.services import native_graph_explorer as service
+from apps.live_control_server.services import retained_graph_display
 from apps.live_control_server.services.hosted_native_graph_access import (
     HostedGuestGraphPrincipal,
     HostedOwnerGraphPrincipal,
@@ -103,6 +108,9 @@ class _ConditionalGraph:
 
     def __init__(self, principal, world, validator, *, current_display=False):
         self.current_display = current_display
+        self.world = world
+        self.owner = principal.dms_subject if isinstance(principal, HostedOwnerGraphPrincipal) else None
+        self.started_ns = time_ns()
         self.scope = (principal.subject, principal.auth_method, principal.role, world)
         if current_display:
             self.scope = (*self.scope, "current")
@@ -171,6 +179,39 @@ class _ConditionalGraph:
             self.validator = retained.validator
             self.revalidation = retained.revalidation
 
+    @property
+    def can_restore_projection(self) -> bool:
+        return (
+            self.owner is not None and self.current_display and self.display_requested
+            and self.validator == "1" and self.previous_projection is None
+        )
+
+    def offer_persisted_projection(self, base) -> bool:
+        if not self.can_restore_projection or base is None:
+            return False
+        token = display.finish(base, self.admitted_support)
+        if token is None:
+            return False
+        stored = retained_graph_display.load(self.scope, self.world, self.owner, token)
+        if stored is None:
+            return False
+        self.previous_projection = _RetainedProjection(
+            -1, stored.validator, stored.revalidation, stored.body, None, None,
+        )
+        self.offer_retained_projection()
+        return True
+
+    def persist_projection(self, digest, revalidation, body) -> BackgroundTask | None:
+        if (
+            self.owner is None or not self.current_display or self.display_token is None
+            or not revalidation or not 0 < len(body) <= service.MAX_GRAPH_RESPONSE_BYTES
+        ):
+            return None
+        return BackgroundTask(
+            retained_graph_display.save, self.scope, self.world, self.owner, self.display_token, self.started_ns,
+            retained_graph_display.StoredDisplay(digest, revalidation, body),
+        )
+
     def remember_projection(self, digest, revalidation, body):
         if not self.retain_projection or not revalidation or len(body) > service.MAX_GRAPH_RESPONSE_BYTES:
             return
@@ -186,7 +227,9 @@ class _ConditionalGraph:
                             previous_revalidations=(current.revalidation, *current.previous_revalidations[:3]),
                         )
                     projections.move_to_end(self.scope)
-                return
+                if current is not None or self.retained is None or self.retained.read_order != -1:
+                    return
+                # Hydrate the process cache only after the live head revalidated the bytes.
             if current is not None and current.read_order > self.read_order:
                 return
             projections[self.scope] = _RetainedProjection(
@@ -252,16 +295,64 @@ def create_context(
     return _call(service.create_context, body, principal, service_guards_read=True)
 
 
+_GRAPH_VIEW_GZIP_MIN_BYTES = 16 * 1024
+_GRAPH_VIEW_ENCODING = re.compile(
+    r"(gzip|identity|\*)\s*(?:;\s*q\s*=\s*(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?",
+    re.IGNORECASE,
+)
+
+
+def _graph_view_response(result, request: Request) -> Response:
+    response = JSONResponse(
+        jsonable_encoder(result),
+        headers={"Cache-Control": "private, no-store", "Vary": "Accept-Encoding"},
+    )
+    weights: dict[str, float] = {}
+    for header in request.headers.getlist("accept-encoding"):
+        for value in header.split(","):
+            encoding = _GRAPH_VIEW_ENCODING.fullmatch(value.strip())
+            if encoding:
+                coding, qvalue = encoding.groups()
+                coding = coding.lower()
+                weights[coding] = min(weights.get(coding, 1.0), float(qvalue or "1"))
+    gzip_weight = weights.get("gzip", weights.get("*", 0.0))
+    identity_weight = weights.get("identity")
+    identity_refused = identity_weight == 0 or (
+        identity_weight is None and weights.get("*") == 0
+    )
+    if (
+        gzip_weight > 0
+        and (identity_weight is None or gzip_weight >= identity_weight)
+        and (len(response.body) >= _GRAPH_VIEW_GZIP_MIN_BYTES or identity_refused)
+    ):
+        response.body = compress(response.body, compresslevel=1, mtime=0)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(response.body))
+    return response
+
+
 @router.post("/paths")
 def graph_paths(
     body: NativeGraphPathsRequest,
     principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
-    response: Response,
+    request: Request,
 ):
     from ..services.native_graph_paths import read_paths
 
-    response.headers["Cache-Control"] = "private, no-store"
-    return _call(read_paths, body, principal, service_guards_read=True)
+    result = _call(read_paths, body, principal, service_guards_read=True)
+    return _graph_view_response(result, request)
+
+
+@router.post("/sessions")
+def graph_sessions(
+    body: NativeGraphExplorerWorldRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+    request: Request,
+):
+    from ..services.native_graph_paths import read_sessions
+
+    result = _call(read_sessions, body, principal, service_guards_read=True)
+    return _graph_view_response(result, request)
 
 
 @router.post("/graph")
@@ -354,15 +445,22 @@ def _conditional_projection(
             "cache-control": "private, no-store",
         }
         retained = conditional.matching_retained_projection()
+        background = None
         if retained is not None:
-            conditional.remember_projection(digest, headers.get("x-buddy-graph-revalidation"), retained.body)
+            proof = headers.get("x-buddy-graph-revalidation")
+            conditional.remember_projection(digest, proof, retained.body)
+            if proof != retained.revalidation:
+                background = conditional.persist_projection(digest, proof, retained.body)
         if conditional.retained is not None:
             retained_headers = {
                 key: value for key, value in response.headers.items()
                 if key not in {"content-length", "content-type"}
             }
-            return Response(conditional.retained.body, media_type="application/json", headers={**retained_headers, **headers})
-        return Response(status_code=204, headers=headers)
+            return Response(
+                conditional.retained.body, media_type="application/json", headers={**retained_headers, **headers},
+                background=background,
+            )
+        return Response(status_code=204, headers=headers, background=background)
     if validator is None:
         return result
     representation = Response(to_json(result), media_type="application/json")
@@ -370,9 +468,9 @@ def _conditional_projection(
     if conditional is not None:
         conditional.remember(digest)
         display_headers = conditional.display_headers(digest)
-        conditional.remember_projection(
-            digest, display_headers.get("x-buddy-graph-revalidation"), representation.body,
-        )
+        proof = display_headers.get("x-buddy-graph-revalidation")
+        conditional.remember_projection(digest, proof, representation.body)
+        representation.background = conditional.persist_projection(digest, proof, representation.body)
         representation.headers.update(display_headers)
     for key, value in response.headers.items():
         representation.headers[key] = value
@@ -381,7 +479,7 @@ def _conditional_projection(
     if validator == digest:
         headers = {key: value for key, value in representation.headers.items()
                    if key not in {"content-length", "content-type"}}
-        return Response(status_code=204, headers=headers)
+        return Response(status_code=204, headers=headers, background=representation.background)
     return representation
 
 

@@ -124,6 +124,21 @@ RUN --mount=type=bind,from=node-base,source=/usr/local/bin/node,target=/mnt/node
     install -pm 0755 /mnt/node /usr/local/bin/node \
     && touch -mr /mnt/node /usr/local/bin
 COPY --from=pi-build /build/apps/pi-worker/dist/worker.mjs ./apps/pi-worker/dist/worker.mjs
+# Retained Graph bytes can cross UI releases, but a different backend must re-admit them.
+RUN --mount=type=bind,source=.,target=/checkout python - <<'PYTHON'
+from hashlib import sha256
+from pathlib import Path
+
+root = Path("/checkout")
+files = [root / name for name in ("Dockerfile.production", "pyproject.toml", "uv.lock", "MODEL_POLICY.json")]
+for directory in ("apps/live_control_server", "src", "schemas"):
+    files.extend(path for path in (root / directory).rglob("*") if path.is_file())
+stamp = sha256()
+for path in sorted(files):
+    stamp.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0")
+    stamp.update(sha256(path.read_bytes()).digest())
+Path("/app/.buddy-graph-cache-build").write_text(stamp.hexdigest(), encoding="ascii")
+PYTHON
 USER 10001:10001
 RUN python - <<'PYTHON'
 from application_state.cli import _alembic_head

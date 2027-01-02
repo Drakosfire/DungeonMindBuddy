@@ -492,6 +492,15 @@ def get_extraction_run_optional(run_id: str) -> ExtractionRun | None:
         return _validated_run(conn, canonical)
 
 
+def read_extraction_runs_by_id(conn: psycopg.Connection, run_ids: list[str]) -> dict[str, ExtractionRun]:
+    """Verify each requested lineage on the caller's checked snapshot."""
+    checked = {}
+    for run_id, records in repo.run_lineages(conn, [_require_run_id(value) for value in run_ids]).items():
+        _validate_lineage(records)
+        checked[run_id] = next(run for run in records if run.run_id == run_id)
+    return checked
+
+
 def list_extraction_runs(
     *,
     world_id: str | None = None,
