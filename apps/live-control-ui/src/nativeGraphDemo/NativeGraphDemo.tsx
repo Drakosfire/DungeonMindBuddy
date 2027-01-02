@@ -595,6 +595,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [linkedObjectRefresh, setLinkedObjectRefresh] = useState(0);
+  const [directoryGraph, openDirectory] = useState<NativeGraph|null>(null);
   const [storyGraph, openStory] = useState<NativeGraph|null>(null);
   const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
@@ -2519,7 +2520,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
             {!embedded && api.readChronology && <button type="button" className="native-demo-button native-demo-button--quiet"
               aria-expanded={chronologyOpen} onClick={() => setChronology(chronologyOpen ? null : { graph })}>Chronology</button>}
             {embedded && mode === "managed" && api.readPaths && !pendingOperation && !isOptimisticGraph(graph) && (
-              <GraphPaths scope={stateScopeId} storyOpen={storyGraph===graph} closeStory={()=>openStory(null)} key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
+              <GraphPaths scope={stateScopeId} storyOpen={storyGraph===graph} directoryOpen={directoryGraph===graph} closeStory={()=>{openStory(null);openDirectory(null);}} key={graph.world_id + "/" + graph.revision_id} graph={graph} read={api.readPaths} initial={selectedNodeId}
                 inspect={id => { handleCanvasSelectionChange(id as LocalObjectId); requestCameraFocus(id); }} />
             )}
             {embedded && !viewFocusId && !chronologyOpen && graph.nodes.length > 64 && (
@@ -2562,6 +2563,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                   alternatePositions: chronologyLayout?.positions,
                   layoutControls: readChronology ? (
                     <div role="group" aria-label="Graph layout">
+                      {canBrowseStory && <SurfaceContextAction aria-pressed={directoryGraph===graph} onClick={()=>openDirectory(graph)}>Directory</SurfaceContextAction>}
                       {canBrowseStory ? <SurfaceContextAction aria-pressed={storyGraph===graph} onClick={()=>openStory(graph)}>Sessions</SurfaceContextAction> :
                       (["graph", "line", "spiral"] as const).map(mode =>
                         <SurfaceContextAction key={mode} aria-pressed={canvasLayout === mode}
