@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 from .creative_decisions import Choice, Exclusion, Hash, Scope
-from .creative_store import Authorize, current
+from .creative_store import Authorize, active_heads, lineage
 from .native_statement_input import Strict, digest
 
 
@@ -47,16 +47,17 @@ def entries(conn, scope: Scope, authorize: Authorize) -> tuple[Entry, ...]:
         (scope.world, digest(scope)),
     ).fetchall()
     visible = []
-    versions = {}
+    chains = []
     for adoption, head, adopted_at, revised_at, edit, undo in rows:
-        decision = current(conn, scope, adoption, authorize)
+        chain = lineage(conn, scope, adoption, authorize)
+        decision = chain[0] if chain else None
         if (
             decision is None
             or decision.sources[-1].turn != head
             or (str(decision.edit_id) if decision.edit_id else None) != edit
         ):
             continue
-        versions[head] = edit or ""
+        chains.append(chain)
         visible.append(
             Entry(
                 adoption_id=adoption,
@@ -75,25 +76,5 @@ def entries(conn, scope: Scope, authorize: Authorize) -> tuple[Entry, ...]:
         )
     if not visible:
         return ()
-    # A later authorization may race withdrawal or trash of an earlier row.
-    # Take a single final snapshot of all head and source lifetimes.
-    active = dict(
-        conn.execute(
-            """
-        SELECT t.turn_id, CASE WHEN r.turn_id IS NOT NULL THEN
-                COALESCE(r.gm_edits->-1->'decision'->>'edit_id','') END
-        FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
-        LEFT JOIN agent.creative_revision r ON r.turn_id=t.turn_id
-          AND r.world_id=t.world_id AND NOT r.superseded
-        WHERE t.world_id=%s AND t.turn_id=ANY(%s) AND t.status='completed'
-          AND c.status IN ('active','archived')
-        """,
-            (scope.world, [o.turn for item in visible for o in item.origins]),
-        ).fetchall()
-    )
-    return tuple(
-        item
-        for item in visible
-        if active.get(item.origins[-1].turn) == versions[item.origins[-1].turn]
-        and all(o.turn in active for o in item.origins)
-    )
+    active = active_heads(conn, scope, chains)
+    return tuple(item for item in visible if item.origins[-1].turn in active)

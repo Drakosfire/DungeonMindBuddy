@@ -72,7 +72,7 @@ def _valid(conn, scope, decision, authorize):
     )
 
 
-def current(
+def _head(
     conn, scope: Scope, adoption: UUID, authorize: Authorize
 ) -> Decision | None:
     """Return only a reauthorized live head. Never reconstruct one from history."""
@@ -96,28 +96,81 @@ def current(
         or not _valid(conn, scope, decision, authorize)
     ):
         return None
-    # Source checks can span multiple statements at READ COMMITTED. Check
-    # the selected head and all its active sources together before returning.
-    if not conn.execute(
-        """
-        SELECT 1 FROM agent.creative_revision r
-        WHERE r.turn_id=%s AND NOT r.superseded
-          AND COALESCE(r.gm_edits->-1->'decision', r.payload)=%s AND (
-            SELECT count(*) FROM agent.turn t JOIN agent.conversation c
-              USING (conversation_id,world_id)
-            WHERE t.turn_id=ANY(%s) AND t.status='completed'
-              AND c.status IN ('active','archived')
-        )=%s
-    """,
-        (
-            row[1],
-            Jsonb(row[0]),
-            [s.turn for s in decision.sources],
-            len(decision.sources),
-        ),
-    ).fetchone():
-        return None
     return decision
+
+
+def lineage(conn, scope: Scope, adoption: UUID, authorize: Authorize) -> tuple[Decision, ...]:
+    """Follow the actual recalled revisions, never re-run lexical matching.
+
+    Only sequence one may receive a recall. Even a later offer may draw on
+    that opening through dialogue. Walk iteratively across conversations.
+    """
+    from .dialogue_projection import prior_base
+    from .creative_decisions import writer_reference
+
+    chain = []
+    seen = set()
+    pin = None
+    while adoption not in seen:
+        seen.add(adoption)
+        decision = _head(conn, scope, adoption, authorize)
+        if decision is None:
+            return ()
+        if pin is not None:
+            reference = writer_reference(decision, selected=pin.decision_sha256,
+                                         scope=scope, authorized_sources=decision.sources)
+            if reference is None or digest(reference) != pin.reference_sha256:
+                return ()
+        chain.append(decision)
+        conversation = decision.sources[0].conversation
+        row = conn.execute(
+            "SELECT turn_id, status FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND sequence=1",
+            (scope.world, conversation),
+        ).fetchone()
+        if not row:
+            return ()
+        if row[1] != "completed":
+            return tuple(chain)
+        opening = repository.get_turn(conn, scope.world, row[0])
+        if opening is None:
+            return ()
+        _, base, _ = prior_base(opening)
+        execution = getattr(base, "graph_context_execution", None)
+        pins = {event.creative_recall for event in getattr(execution, "events", ())
+                if getattr(event, "creative_recall", None) is not None}
+        if not pins:
+            return tuple(chain)
+        if len(pins) != 1:
+            return ()
+        pin, = pins
+        adoption = pin.adoption_id
+    return ()
+
+
+def active_heads(conn, scope, chains):
+    """Check all selected revisions and source lifetimes in one final snapshot."""
+    turns = {s.turn for chain in chains for d in chain for s in d.sources}
+    active = dict(conn.execute(
+        """
+        SELECT t.turn_id, COALESCE(r.gm_edits->-1->'decision', r.payload)
+        FROM agent.turn t JOIN agent.conversation c USING (conversation_id,world_id)
+        LEFT JOIN agent.creative_revision r ON r.turn_id=t.turn_id
+          AND r.world_id=t.world_id AND NOT r.superseded
+        WHERE t.world_id=%s AND t.turn_id=ANY(%s) AND t.status='completed'
+          AND c.status IN ('active','archived')
+        """, (scope.world, list(turns)),
+    ).fetchall())
+    return {
+        chain[0].sources[-1].turn for chain in chains if chain and all(
+            active.get(d.sources[-1].turn) == d.model_dump(mode="json")
+            and all(s.turn in active for s in d.sources) for d in chain
+        )
+    }
+
+
+def current(conn, scope: Scope, adoption: UUID, authorize: Authorize) -> Decision | None:
+    chain = lineage(conn, scope, adoption, authorize)
+    return chain[0] if chain and active_heads(conn, scope, [chain]) else None
 
 
 def _append(conn, decision):

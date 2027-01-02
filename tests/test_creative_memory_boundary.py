@@ -89,7 +89,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
                                   "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
                                   "build_lore", "build_unrelated", "build_recap", "build_public",
-                                  "build_reclaim", "build_revoked"])
+                                  "build_reclaim", "build_revoked", "derived_valid", "derived_correct", "derived_forget", "derived_delete", "derived_later"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -286,6 +286,41 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 WHERE NOT superseded AND payload->'choice' <> 'null'::jsonb""").fetchone() == (2,)
         return
     send("Make it hum instead.", "It hums.", change=("correct", revised))
+    if case.startswith("derived_"):
+        import psycopg
+        from application_state.agent_conversation.creative_library import entries
+        from application_state.agent_conversation.creative_management import Edit, apply
+        from application_state.agent_conversation.creative_capture import authorized_pair
+        from application_state.agent_conversation.creative_decisions import Decision, Choice
+        from application_state.agent_conversation.native_statement_input import digest
+
+        derived = dict(adopted="lantern parade at the footbridge", rejected=[], unresolved=[])
+        send("At the harbor festival, suggest a footbridge parade.", "March with the humming lantern.",
+             fresh=True, expected=revised)
+        if case == "derived_later":
+            send("What about the procession?", "Take the humming lantern over the footbridge.")
+        send("Keep the lantern parade.", "Agreed.", change=("adopt", derived),
+             reference=1 if case == "derived_later" else 0)
+        with psycopg.connect(application_state_dsn) as conn:
+            raw, = conn.execute("SELECT payload::text FROM agent.creative_revision WHERE NOT superseded AND "
+                                "payload->'choice'->>'adopted'='humming lantern'").fetchone()
+            parent = Decision.model_validate_json(raw)
+            scope = parent.sources[0].scope
+            def authorize(owner, row):
+                return authorized_pair(conn, owner, row)
+
+            assert len(entries(conn, scope, authorize)) == 2
+            if case in ("derived_correct", "derived_forget", "derived_later"):
+                forget = case != "derived_correct"
+                apply(conn, scope, parent.sources[1].turn, authorize,
+                      Edit(expected=digest(parent), operation="forget" if forget else "correct",
+                           replacement=None if forget else Choice(adopted="mirror", rejected=(), unresolved=())))
+                assert len(entries(conn, scope, authorize)) == (0 if forget else 1)
+        if case == "derived_delete":
+            case = "delete"
+        send("Complicate the footbridge parade.", "A crowd gathers.", fresh=True,
+             expected=derived if case == "derived_valid" else None)
+        return
     exclusion = dict(scene="harbor festival", avoid="lanterns")
     if case in ("exclude", "other_scene"):
         send("Drop that. No lanterns for this scene.", "Agreed.", change=("exclude", exclusion), reference=1)
