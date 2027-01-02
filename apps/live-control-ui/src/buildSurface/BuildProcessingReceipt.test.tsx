@@ -3,6 +3,7 @@ import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {setNativeGraphAccessToken} from "../api/liveTransport";
 import {assertExactRunHandoff, parseGraphReviewRunHandoff} from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
 import {ProcessingReceipt, ReceiptMenu, receiptSummary} from "./BuildProcessingReceipt";
+import {useDocumentReceipts} from "./useDocumentReceipts";
 
 const worldId = "north";
 const documentId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -305,6 +306,71 @@ it("polls saved outcomes until settlement, then checks current Graph support onc
   await tick(60000);
   expect(screen.getByRole("status")).toHaveTextContent("Confirmed in the current Graph");
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+function CompactReceipt({worldId = props.worldId}: {worldId?: string}) {
+  const result = useDocumentReceipts(worldId, documentId, props.revision, digest, true);
+  return <ReceiptMenu {...props} worldId={worldId} result={result}/>;
+}
+
+it("shows the settled compact status and opens live Graph support only with details", async () => {
+  const pending = {...current, support:"unknown", graph_check_pending:true};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json({...data, current:{...pending, refresh_pending:true}}))
+    .mockResolvedValueOnce(Response.json({...data, current:{...pending, refresh_pending:false}}))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<CompactReceipt/>);
+  await tick(60000);
+  const trigger = screen.getByRole("button", {name:"Needs review"});
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.slice(0, 2).map(([, init]) => new Headers(init?.headers).get("X-Build-Receipt")))
+    .toEqual(["outcome", "outcome"]);
+  fireEvent.click(trigger);
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(new Headers(fetch.mock.calls[2][1]?.headers).has("X-Build-Receipt")).toBe(false);
+  expect(screen.getByRole("dialog", {name:"Processing details"})).toHaveTextContent("Confirmed in the current Graph");
+});
+
+it("recovers a full-read conflict even when compact details close before the retry", async () => {
+  const pending = {...data, current:{...current, support:"unknown", graph_check_pending:true}};
+  const fetch = start()
+    .mockResolvedValueOnce(Response.json(pending))
+    .mockResolvedValueOnce(new Response(null, {status:409}))
+    .mockResolvedValueOnce(Response.json(pending))
+    .mockResolvedValueOnce(Response.json(data));
+  render(<CompactReceipt/>);
+  await tick();
+  fireEvent.click(screen.getByRole("button", {name:"Needs review"}));
+  await tick();
+  expect(screen.getByRole("dialog", {name:"Processing details"})).toHaveTextContent("Waiting to confirm");
+  fireEvent.keyDown(document, {key:"Escape"});
+  expect(screen.queryByRole("dialog", {name:"Processing details"})).toBeNull();
+  await tick(1501);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(new Headers(fetch.mock.calls[3][1]?.headers).has("X-Build-Receipt")).toBe(false);
+  expect(screen.getByRole("button", {name:"Needs review"})).toBeInTheDocument();
+});
+
+it("keeps an inspected receipt on the current World when an old Graph check finishes late", async () => {
+  let finish!: (response: Response) => void;
+  const pending = {...data, current:{...current, support:"unknown", graph_check_pending:true}};
+  const fetch = start().mockResolvedValueOnce(Response.json(pending))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(Response.json({...pending, world_id:"south"}))
+    .mockResolvedValueOnce(new Response(null, {status:403}));
+  const view = render(<CompactReceipt/>);
+  await tick();
+  fireEvent.click(screen.getByRole("button", {name:"Needs review"}));
+  await tick();
+  view.rerender(<CompactReceipt worldId="south"/>);
+  await tick(1);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  finish(Response.json(data));
+  await tick();
+  expect(screen.getByRole("dialog", {name:"Processing details"})).toHaveTextContent("Check access");
+  expect(screen.queryByText("Confirmed in the current Graph.")).toBeNull();
 });
 
 it("retries current Graph support after a failed check on the normal backoff",async()=>{
