@@ -7,6 +7,7 @@ changes in evidence, decisions, permissions or native binding.
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from functools import cached_property
 import re
 from types import MappingProxyType
 from typing import Mapping
@@ -57,6 +58,17 @@ def mention_sources(endpoints):
             ):
                 raise ValueError("Inconsistent mention sources")
     return sources
+
+
+@dataclass(frozen=True)
+class RoleEndpoints:
+    """One read's endpoints and the field evidence derived from them."""
+
+    edges: tuple[Endpoint, ...]
+
+    @cached_property
+    def mentions(self):
+        return MappingProxyType(mention_sources(self.edges))
 
 
 def locate(sources, o):
@@ -187,7 +199,8 @@ def reviewable(endpoints):
 
 def project(endpoints, assignments, *, recaps=None) -> RoleGraph:
     """Join by full occurrence proof, never by a role label or assignment order."""
-    endpoints = tuple(endpoints)
+    if not isinstance(endpoints, RoleEndpoints):
+        endpoints = RoleEndpoints(tuple(endpoints))
     remaining = {}
     worlds = set()
     for a in assignments:
@@ -202,7 +215,7 @@ def project(endpoints, assignments, *, recaps=None) -> RoleGraph:
     roles = {}
     components = defaultdict(list)
     claim_ids, sources = {}, {}
-    for e in sorted(endpoints, key=lambda e: e.role_object):
+    for e in sorted(endpoints.edges, key=lambda e: e.role_object):
         o = e.occurrence
         source = (o.campaign, o.key.document, o.key.local_id, o.fingerprint)
         if (
@@ -239,11 +252,11 @@ def project(endpoints, assignments, *, recaps=None) -> RoleGraph:
     subjects, subjects_by_identity = defaultdict(list), defaultdict(list)
     mentions, mentioned_by = defaultdict(list), defaultdict(list)
     if remaining:
-        sources = mention_sources(endpoints)
+        mention_index = endpoints.mentions
         for o, a in list(remaining.items()):
             if o.key.role not in SPAN_FIELDS:
                 continue
-            source = locate(sources, o)
+            source = locate(mention_index, o)
             if not source or not a.active_decisions:
                 raise ValueError("Unverified mention")
             remaining.pop(o)

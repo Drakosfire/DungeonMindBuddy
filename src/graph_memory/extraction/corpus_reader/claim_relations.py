@@ -7,6 +7,7 @@ matching across statements, splitting participants or generating entity IDs.
 
 from collections import Counter
 from dataclasses import dataclass
+import re
 
 
 @dataclass(frozen=True, order=True)
@@ -87,6 +88,59 @@ def _opening(text, arguments):
                             )
 
 
+# Explicit descriptors only. An arbitrary adjective can reverse a title
+# ("former", "alleged") or change which named person is being described.
+_ANCESTRY = (
+    r"(?i:human|elf|dwarf|halfling|gnome|orc|goblin|tiefling|dragonborn|"
+    r"half-elf|half-orc|goliath|aasimar)"
+)
+_TITLE = re.compile(
+    rf"^(?:is (?:an? {_ANCESTRY}, |the (?:{_ANCESTRY} )?)"
+    r"(?P<title>leader|head|owner) of|(?P<verb>heads|leads)) (?:the )?"
+)
+
+
+def _person_opening(text, arguments):
+    """Recognize titles only in an affirmative, complete opening sentence."""
+    sentence, stop, rest = text.partition(".")
+    if not stop or (rest and not rest.startswith(" ")):
+        return
+    for actor in arguments:
+        prefix = re.match(rf"^(?:{_ANCESTRY} )?{re.escape(actor.surface)} ", sentence)
+        if not prefix:
+            continue
+        body = sentence[prefix.end() :]
+        match = _TITLE.match(body)
+        if not match or (
+            match["verb"] == "heads" and not body.startswith("heads the ")
+        ):
+            continue
+        obj = body[match.end() :]
+        for target in arguments:
+            if target == actor or not obj.startswith(target.surface):
+                continue
+            tail = obj[len(target.surface) :]
+            if tail and not re.fullmatch(
+                r"(?: and (?:represents|representative of) |, usually )[\w ,'-]+",
+                tail,
+            ):
+                continue
+            if re.search(
+                r"\b(?:not|unless|if|but|formerly|allegedly|until|only|according|rumors?|or|pretends?|claims?)\b",
+                tail,
+            ):
+                continue
+            if any(
+                other != target
+                and obj.startswith(other.surface)
+                and len(other.surface) > len(target.surface)
+                for other in arguments
+            ):
+                continue
+            relation = "owns" if match["title"] == "owner" else "leads"
+            yield ((actor.identifier, relation, target.identifier),)
+
+
 def _artifact(text):
     parts = text.split()
     return (
@@ -127,6 +181,8 @@ def interpret(kind, record, arguments):
         if len({a.surface.casefold() for a in about}) != len(about):
             return _reading("ambiguous_reference")
         readings = set(_opening(record.get("proposition") or "", about))
+        if record.get("category") in {"person", "character"} and not readings:
+            readings.update(_person_opening(record.get("proposition") or "", about))
         if len(readings) != 1:
             return _reading("no_unique_opening_clause")
         return _reading("explicit_opening_clause", edges=readings.pop())

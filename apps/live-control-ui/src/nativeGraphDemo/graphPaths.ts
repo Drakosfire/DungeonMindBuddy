@@ -75,6 +75,20 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
     if (!pairs.has(e.source_id)) pairs.set(e.source_id, new Set());
     pairs.get(e.source_id)!.add(e.target_id);
   }
+  return checkPaths(value, nodes, pairs);
+}
+
+// Direct sessions have no editable display. The owner endpoint verifies role edges
+// against admitted facts. Require an exact label set for every visible ID.
+export function validateSessionPaths(value: Record<string, unknown>, labels: Map<string,string>) {
+  const paths=checkPaths(value, new Set(labels.keys()));
+  if (!paths?.narrative || labels.size!==paths.claims.reduce((n,c)=>n+1+c.roles.length,0)) return null;
+  return paths;
+}
+
+function checkPaths(value:Record<string,unknown>, nodes:Set<string>, pairs?:Map<string,Set<string>>): Paths|null {
+  const {claims,groups,related}=value;
+  if(!Array.isArray(claims)||!Array.isArray(groups)||!Array.isArray(related))return null;
   const seen = new Set<string>(), participants = new Set<string>(), grouped = new Set<string>();
   for (const c of claims) {
     if (!c || !nodes.has(c.id) || seen.has(c.id) || participants.has(c.id)
@@ -86,7 +100,7 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
     for (const role of c.roles) {
       if (!Array.isArray(role) || role.length !== 3) return null;
       const [id, kind, index] = role;
-      if (seen.has(id) || participants.has(id) || !nodes.has(id) || !pairs.get(c.id)?.has(id)
+      if (seen.has(id) || participants.has(id) || !nodes.has(id) || (pairs && !pairs.get(c.id)?.has(id))
         || !Number.isSafeInteger(index) || index < 0
         || !(c.kind === "reference" ? kind === "about" : ["actor", "target", "reporter", "audience"].includes(kind))) return null;
       participants.add(id);

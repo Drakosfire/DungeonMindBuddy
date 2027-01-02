@@ -2766,10 +2766,13 @@ def test_later_graph_read_retains_its_projection_in_either_completion_order(monk
         assert retained[later.scope].body == b"new"
 
 
-@pytest.mark.parametrize("withdraw_during_revalidation", [False, True])
-@pytest.mark.parametrize("current_display", [False, True])
+@pytest.mark.parametrize(
+    ("current_display", "withdraw_during_revalidation", "withdraw_during_persisted_lookup"),
+    [(False, False, False), (False, True, False), (True, False, False), (True, True, False), (True, False, True)],
+)
 def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
-    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation, current_display,
+    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation,
+    current_display, withdraw_during_persisted_lookup,
 ):
     from collections import OrderedDict
     from dataclasses import asdict
@@ -2787,6 +2790,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     from apps.live_control_server.integrations.dungeonmind.native_registry_source import GraphProvenanceProof
     from apps.live_control_server.integrations.dungeonmind.record_document_source import receipt as read_receipt
     from apps.live_control_server.routes.native_graph_explorer import _ConditionalGraph
+    from apps.live_control_server.services import retained_graph_display
     from apps.live_control_server.services.hosted_auth import (
         AUTH_MODE_ENV, DEPLOYMENT_ENVIRONMENT_ENV, HOSTED_WORLD_ACCESS_ENV,
     )
@@ -2820,6 +2824,7 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     monkeypatch.setattr(service.native, "binding", lambda world: asdict(resolve_managed_world_binding(world)))
     monkeypatch.setattr(service, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     monkeypatch.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+    monkeypatch.setattr(retained_graph_display, "_backend_stamp", lambda: "1" * 64)
 
     def set_principal(subject):
         actor = HostedOwnerGraphPrincipal(f"hosted_dms:{subject}", "gm", "hosted_owner", world, subject)
@@ -2891,6 +2896,14 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         recovered = recover_tab()
         assert recovered.status_code == 200 and recovered.content == first.content
         assert "verified_head_revalidation" in recovered.headers["server-timing"]
+        with monkeypatch.context() as cold:
+            restored = OrderedDict()
+            cold.setattr(_ConditionalGraph, "_retained_projections", restored)
+            recovered = recover_tab()
+            assert recovered.status_code == 200 and recovered.content == first.content
+            assert "verified_head_revalidation" in recovered.headers["server-timing"]
+            assert recovered.headers["cache-control"] == "private, no-store"
+            assert len(restored) == 1
 
     other_space = "other-projection-world"
     domain, profile = explorer.lane.domain, explorer.lane.profile
@@ -3023,12 +3036,13 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
         assert advanced_graph["revision_id"] == advanced_graph["display_revision"] == revision
         with monkeypatch.context() as cold:
             cold.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
-            rebuilt = open_tab()
-        assert rebuilt.status_code == 200 and rebuilt.content == advanced.content
-        assert "current_record_display" in rebuilt.headers["server-timing"]
+            restored = recover_tab()
+            assert restored.status_code == 200 and restored.content == advanced.content
+            assert "verified_head_revalidation" in restored.headers["server-timing"]
         assert open_tab().content == advanced.content
         exports.assert_not_called()
-        publish_unrelated_source("same-world-before-withdrawal", selected_space=space)
+        if not withdraw_during_persisted_lookup:
+            publish_unrelated_source("same-world-before-withdrawal", selected_space=space)
 
     def withdraw():
         repo.withdraw_native_source(
@@ -3051,11 +3065,27 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     with monkeypatch.context() as race:
         if withdraw_during_revalidation:
             race.setattr(GraphProvenanceProof, "matches", withdraw_after_matching)
+        elif withdraw_during_persisted_lookup:
+            race.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+            load = retained_graph_display.load
+
+            def withdraw_after_lookup(*args):
+                stored = load(*args)
+                assert stored is not None and stored.body == advanced.content
+                race.setattr(retained_graph_display, "load", load)
+                withdraw()
+                return stored
+
+            race.setattr(retained_graph_display, "load", withdraw_after_lookup)
         else:
             withdraw()
         if current_display:
             withdrawn_recovery = recover_tab()
             assert withdrawn_recovery.status_code == 202 and not withdrawn_recovery.content
+            if not withdraw_during_revalidation:
+                race.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+                cold_recovery = recover_tab()
+                assert cold_recovery.status_code == 202 and not cold_recovery.content
         withdrawn = open_tab()
     assert withdrawn.status_code == 200, withdrawn.text
     assert "verified_source_revalidation" not in withdrawn.headers["server-timing"]
@@ -3078,9 +3108,14 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     assert denied.status_code == 403
     assert "Second fixture" not in denied.text
     if current_display:
-        denied_recovery = recover_tab()
-        assert denied_recovery.status_code == 403
-        assert "Second fixture" not in denied_recovery.text
+        with monkeypatch.context() as unauthorized:
+            unauthorized.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+            lookup = Mock(side_effect=AssertionError("unauthorized persisted Graph lookup"))
+            unauthorized.setattr(retained_graph_display, "load", lookup)
+            denied_recovery = recover_tab()
+            assert denied_recovery.status_code == 403
+            assert "Second fixture" not in denied_recovery.text
+            lookup.assert_not_called()
     exports.assert_not_called()
     set_principal(successor)
     transferred = open_tab()

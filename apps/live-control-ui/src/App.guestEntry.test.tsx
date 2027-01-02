@@ -1011,6 +1011,31 @@ describe("canonical local guest entry", () => {
     expect(window.location.pathname + window.location.search).toBe("/build?world=world-a");
   });
 
+  it.each(["/", "/?world=world-a"])("checks external continuation on %s without retargeting focused Sessions", async path => {
+    window.history.replaceState({}, "", path);
+    const key = "buddy:home-continuation:owner-a";
+    const a = JSON.stringify({ worldName: "World A", href: "/graph?world=world-a" });
+    const b = JSON.stringify({ worldName: "World B", href: "/graph?world=world-b" });
+    localStorage.setItem(key, a);
+    vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
+    render(<App />);
+    const original = await screen.findByRole("link", { name: "Open sessions in World A" });
+    original.focus();
+    expect(original).toHaveFocus();
+    localStorage.setItem(key, b);
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key, newValue: b, oldValue: a })); });
+    expect(original).toHaveAttribute("href", "/graph?world=world-a&view=sessions");
+    if (path === "/") {
+      expect(original).not.toBeInTheDocument();
+      const next = screen.getByRole("link", { name: "Open sessions in World B" });
+      expect(next).toHaveAttribute("href", "/graph?world=world-b&view=sessions");
+      expect(next).not.toHaveFocus();
+    } else {
+      expect(original).toHaveFocus();
+      expect(screen.queryByRole("link", { name: "Open sessions in World B" })).not.toBeInTheDocument();
+    }
+  });
+
   it("scopes Continue to the selected Home World and restores its saved destination on Back", async () => {
     window.history.replaceState({}, "", "/?world=world-a");
     const storageKey = "buddy:home-continuation:owner-a";
@@ -1021,10 +1046,12 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");
+    expect(screen.getByRole("link", { name: "Open sessions in World A" })).toHaveAttribute("href", "/graph?world=world-a&view=sessions");
     await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
     await user.click(await screen.findByRole("button", { name: "World B", exact: true }));
     expect(await screen.findByRole("link", { name: "Continue World B" })).toHaveAttribute("href", "/build?world=world-b");
     expect(screen.queryByRole("link", { name: "Continue World A" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open sessions in World B" })).toHaveAttribute("href", "/graph?world=world-b&view=sessions");
     expect(localStorage.getItem(storageKey)).toBe(remembered);
     act(() => window.history.back());
     expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");

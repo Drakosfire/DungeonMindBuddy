@@ -1469,3 +1469,57 @@ it("only accepts paths with a matching revision, visible nodes and directed edge
   expect(fetcher).toHaveBeenCalledTimes(6);
   for(let i=0;i<3;i++) await expect(read()).rejects.toThrow(/Connections do not match/);
 });
+
+it("opens sessions before graph registration and refuses stray labels and wrong Worlds",async()=>{
+  const scope={managed_world_id:"managed-a",native_world_id:"native",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claim={id:"a",kind:"event",session:1,category:null,standing:"reported",modality:"completed",
+    predicate:"arrived",uncertainty:null,roles:[["x","actor",0]]};
+  const value={schema:"dmb_native_sessions_v1",scope,claims:[claim],labels:{a:"Arrival",x:"Scout"},
+    groups:[],related:[],narrative:{sessions:[],unplaced:1}};
+  const fetcher=vi.fn<(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>>()
+    .mockResolvedValueOnce(response(value))
+    .mockResolvedValueOnce(response({...value,labels:{a:"Arrival"}}))
+    .mockResolvedValueOnce(response({...value,labels:{...value.labels,y:"Unrelated"}}))
+    .mockResolvedValueOnce(response({...value,scope:{...scope,managed_world_id:"other"}}))
+    .mockResolvedValueOnce(response({...value,narrative:null}));
+  const {api}=createManagedNativeGraphApi("managed-a",{fetcher});
+  const read=()=>api.readSessions!(new AbortController().signal);
+  expect((await read()).labels.get("x")).toBe("Scout");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/live/native-graph-explorer/sessions");
+  expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({managed_world_id:"managed-a"});
+  for(let n=0;n<4;n++)await expect(read()).rejects.toThrow();
+});
+
+it("bounds Sessions recovery to one interruption on unchanged access",async()=>{
+  const valid={schema:"dmb_native_sessions_v1",scope:{managed_world_id:"managed-a",native_world_id:"native",
+    binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null},claims:[],labels:{},groups:[],related:[],
+    narrative:{sessions:[],unplaced:0}};
+  for(const status of [0,502,504,401,403,409,503,200]){
+    const fetcher=vi.fn<()=>Promise<Response>>().mockResolvedValueOnce(response({},status||200))
+      .mockResolvedValueOnce(response(valid));
+    if(!status)fetcher.mockReset().mockRejectedValueOnce(new TypeError("interrupted")).mockResolvedValueOnce(response(valid));
+    const {api}=createManagedNativeGraphApi("managed-a",{fetcher});
+    const result=api.readSessions!(new AbortController().signal);
+    if([0,502,504].includes(status)){
+      expect((await result).scope.revision_id).toBe("r");
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    }else{
+      await expect(result).rejects.toThrow();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    }
+  }
+});
+
+it("stops Sessions recovery on abort, changed access or a second interruption",async()=>{
+  for(const mode of ["abort","access","twice"]){
+    const controller=new AbortController();
+    const fetcher=vi.fn(async()=>{
+      if(mode==="abort")controller.abort();
+      if(mode==="access")authHarness.generation.mockReturnValueOnce(999);
+      throw new TypeError("offline");
+    });
+    const {api}=createManagedNativeGraphApi("managed-a",{fetcher});
+    await expect(api.readSessions!(controller.signal)).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(mode==="twice"?2:1);
+  }
+});

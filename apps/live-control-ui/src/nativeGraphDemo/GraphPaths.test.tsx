@@ -107,6 +107,7 @@ it("scopes chronology to current claims and opens an ordered action group",async
   expect(validNarrative({sessions:[{...session,segments:[{...segment,actions:["3"]}]}],unplaced:0},claims)).toBe(false);
   const inspect=vi.fn();
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative}} inspect={inspect}/>);
+  expect(screen.getByText(/Last in group/).closest("summary")).toHaveTextContent("The guard retreats");
   fireEvent.change(screen.getByLabelText("Filter scene labels"),{target:{value:"court"}});
   fireEvent.change(screen.getByLabelText("Find events and participants"),{target:{value:"charges"}});
   fireEvent.click(screen.getByText("Courtyard / Gate"));
@@ -137,13 +138,13 @@ it("replays scoped scene operations without adding members and holds stale opera
 
 it("shows both witnesses and limits possible continuations to linked adjacent combats",async()=>{
   const {Story}=await import("./Story");
-  const graph={nodes:["First","Second","Third","History"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const graph={nodes:["First","Second","Third","History","Fourth"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
   const claims:Paths["claims"]=graph.nodes.map(({id})=>({id,session:Number(id)<2?1:2,kind:id==="3"?"link":"event",roles:[],
     standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:null}));
   const sessions=[1,2].map(session=>{
-    const members=session===1?["0","1"]:["2"];
+    const members=session===1?["0","1"]:["2","4"];
     return {campaign:"north-c1",session,source:String(session),
-      links:session===1?[]:[{id:"3",now:["2"],earlier:["1","0","0"]}],
+      links:session===1?[]:[{id:"3",now:["4","2"],earlier:["0","1","0"]}],
       segments:[{id:String(session),members,actions:[],activity:"combat",activities:[],highlights:[],reason:"combat cues"}],
       positions:Object.fromEntries([...members,...(session===2?["3"]:[])].map((id,index)=>[id,{line:1,scene:"Hall",order:"",index}]))};
   });
@@ -156,7 +157,10 @@ it("shows both witnesses and limits possible continuations to linked adjacent co
   fireEvent.click(witnesses[1]);
   expect(screen.getByText(/Possible continuation · Session 2/)).toBeVisible();
   fireEvent.click(screen.getByText(/Possible continuation · Session 2/));
-  expect(screen.getByText(/Possible continuation · Session 1/)).toBeVisible();
+  expect(document.querySelector(".story-destination")).toHaveTextContent("Third");
+  fireEvent.click(screen.getByText(/Possible continuation · Session 1 · last event in group/));
+  expect(document.querySelector(".story-destination")).toHaveTextContent("Second");
+  expect(document.querySelector(".story-destination")).not.toHaveTextContent("First");
 });
 
 it("keeps alternatives and decisions visible and opens other evidence without expanding attacks",async()=>{
@@ -170,10 +174,11 @@ it("keeps alternatives and decisions visible and opens other evidence without ex
     positions:Object.fromEntries(members.map((id,index)=>[id,{line:1,scene:"Road",order:"",index}]))}];
   const inspect=vi.fn();
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={inspect}/>);
+  expect(screen.queryByText(/Last in group/)).toBeNull();
   for(const text of ["Two routes remain possible","They plan to wait"]){
     expect(screen.getAllByText(text).some(node=>node.closest("summary"))).toBe(true);
   }
-  fireEvent.click(screen.getByText("1 more highlight · warning"));
+  fireEvent.click(screen.getByText("Inspect 1 highlight · warning"));
   fireEvent.click(screen.getByRole("button",{name:"Inspect evidence ↗"}));
   expect(inspect).toHaveBeenCalledWith("1");
 });
@@ -349,6 +354,18 @@ it("marks shared graph roles without treating equal text as identity",async()=>{
   expect(rows[0]).toHaveTextContent("Also on the link · target · Ash");
   expect(rows[1]).not.toHaveTextContent("Also on the link");
   expect(rows[1]).toHaveTextContent("unclear");
+  const find=screen.getByRole("searchbox",{name:"Find in Session 1"});
+  fireEvent.change(find,{target:{value:"  sEcOnD "}});
+  expect(screen.getByRole("status")).toHaveTextContent("1 of 2");
+  expect(screen.getByRole("listitem")).toHaveTextContent("unclear");
+  expect(screen.getByRole("listitem")).not.toHaveTextContent("Also on the link");
+  fireEvent.change(find,{target:{value:"Ash"}});
+  expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Matching names · target · Ash");
+  fireEvent.change(find,{target:{value:"miss"}});
+  expect(screen.getByRole("status")).toHaveTextContent("0 of 2");
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.click(screen.getByRole("button"));
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 
 it("lets the reader retry interrupted paths in place and stops on denial or a mismatched catalogue",async()=>{
@@ -377,5 +394,98 @@ it("lets the reader retry interrupted paths in place and stops on denial or a mi
   }finally{
     if(show)Object.defineProperty(HTMLDialogElement.prototype,"showModal",show);
     else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
+  }
+});
+
+it("bounds qualified cues in reading order without displacing a decision",async()=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["First report","He takes it there","They plan to stay","Courier","Parcel","Middle report"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["0","5","1","2"].map(id=>({id,session:1,kind:"event",roles:[["3","actor",0],["4","target",0]],
+    standing:"reported",predicate:"carries",modality:id==="2"?"plan":"attempt",category:null,uncertainty:"Delivery unknown"}));
+  const base={actions:[],activity:"scene",activities:[],reason:"shared passage"};
+  const sessions=[{campaign:"east-c1",session:1,source:"s",links:[],
+    segments:[{...base,id:"x",members:["0","5","1"],highlights:[]},{...base,id:"y",members:["2"],highlights:["2"]}],
+    positions:Object.fromEntries(claims.map(({id},index)=>[id,{line:1,scene:"Road",order:"",index,development:"wording" as const}]))}];
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={vi.fn()}/>);
+  const cues=screen.getAllByText(/^Recap cue ·/);
+  expect(cues).toHaveLength(2);
+  const summary=cues[0].closest("summary");
+  for(const field of ["He takes it there","Delivery unknown","actor · Courier","predicate · carries","target · Parcel","reported","attempt"])
+    expect(summary).toHaveTextContent(field);
+  expect(summary).toHaveTextContent(/First report.*He takes it there/);
+  expect(summary).not.toHaveTextContent("Middle report");
+  const pinned=screen.getAllByText("They plan to stay").find(x=>x.closest("summary"));
+  for(const field of ["actor · Courier","predicate · carries","target · Parcel","Delivery unknown","reported","plan"])
+    expect(pinned).toHaveTextContent(field);
+});
+
+it.each([
+  ["revises",true,"Action cue"],
+  ["revises",false,"Marked as revising"],
+  ["resolves",false,"Marked as resolving"],
+] as const)("shows %s once beside the collapsed scene with action flag %s",async(cue,action,label)=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["Opening","Two charges","The guard retreats","Rider"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["0","1","2"].map(id=>({id,session:8,kind:"event",roles:[["3","actor",0]],
+    standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:id==="1"?"Target uncertain":null}));
+  const segment={id:"x",members:["0","1","2"],actions:action?["1","2"]:["2"],activity:"combat",activities:[],highlights:["0","2"],reason:"combat cues"};
+  const session={campaign:"north-c1",session:8,source:"source",links:[],segments:[segment],
+    positions:Object.fromEntries(claims.map((c,index)=>[c.id,{line:9,scene:"Gate",order:"first",index,
+      development:index===1?cue:undefined}]))};
+  const inspect=vi.fn();
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions:[session],unplaced:0}}} inspect={inspect}/>);
+  const toggle=screen.getByText("Inspect 1 highlight · completed");
+  fireEvent.click(toggle);
+  const list=toggle.closest("details")!;
+  expect(list).toHaveTextContent(label);
+  expect(list).toHaveTextContent("Two charges");
+  expect(list).toHaveTextContent("Target uncertain");
+  expect(list).toHaveTextContent("actor · Rider");
+  expect(list).not.toHaveTextContent("The guard retreats");
+  fireEvent.click(within(list).getByRole("button",{name:"Inspect evidence ↗"}));
+  expect(inspect).toHaveBeenCalledWith("1");
+});
+
+it("opens a direct session without reading the canvas and rejects newer inspection results",async()=>{
+  const {DirectSessions}=await import("./DirectSessions");
+  const scope={managed_world_id:"managed",native_world_id:"n",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claims:Paths["claims"]=[{id:"claim",session:1,kind:"event",roles:[["role","actor",0]],
+    standing:"reported",predicate:"arrives",modality:"completed",category:null,uncertainty:null}];
+  const session={campaign:"c1",session:1,source:"source",links:[],segments:[{id:"s",members:["claim"],actions:[],
+    activity:"scene",activities:[],highlights:[],reason:"single"}],positions:{claim:{line:1,index:0,order:"",scene:"River"}}};
+  const api={readGraph:vi.fn(),readSessions:vi.fn().mockResolvedValue({scope,labels:new Map([["claim","Arrives"],["role","Scout"]]),
+    paths:{claims,groups:[],related:[],narrative:{sessions:[session],unplaced:0}}}),
+    inspectCurrentNode:vi.fn().mockResolvedValue({scope:{...scope,revision_id:"later"}})};
+  const old=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
+  Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(){this.open=true;}});
+  try{
+    render(<DirectSessions api={api as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+      world="managed" title="Managed" scope="owner"/>);
+    fireEvent.click(await screen.findByText("River"));
+    fireEvent.click(screen.getByRole("button",{name:"Inspect claim ↗"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable");
+    expect(api.readGraph).not.toHaveBeenCalled();
+    expect(api.inspectCurrentNode).toHaveBeenCalledWith("claim",expect.any(AbortSignal));
+  }finally{
+    if(old)Object.defineProperty(HTMLDialogElement.prototype,"showModal",old);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
+  }
+});
+
+it("only offers manual Sessions retry after interruption",async()=>{
+  const {DirectSessions}=await import("./DirectSessions");
+  const {NativeGraphDemoApiError}=await import("./nativeGraphDemoApi");
+  for(const [status,code,message] of [[403,"denied","sign-in"],[502,"invalid_managed_world_response","verified"],[504,"gateway","finish loading"]] as const){
+    const readSessions=vi.fn().mockRejectedValue(new NativeGraphDemoApiError("private",code,status));
+    const view=render(<DirectSessions api={{readSessions} as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+      world="w" title="Test" scope="owner"/>);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("private");
+    if(status===504){
+      fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+      await screen.findByRole("alert");
+      expect(readSessions).toHaveBeenCalledTimes(2);
+    }else expect(screen.queryByRole("button",{name:"Retry"})).toBeNull();
+    view.unmount();
   }
 });

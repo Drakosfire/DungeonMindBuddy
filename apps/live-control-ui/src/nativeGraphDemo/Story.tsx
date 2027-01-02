@@ -1,10 +1,10 @@
+import {battleBridge} from "./battleBridge";
 import {EarlierEvents} from "./EarlierEvents";
 import {EventReader} from "./EventReader";
 import {SceneTracks} from "./SceneTracks";
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
 import type {Section} from "./storyEdits";
 import {Fragment,useMemo,useState} from "react";
-import type {NativeGraph} from "./nativeGraphDemoApi";
 import type {Paths,Chapter,Segment} from "./graphPaths";
 import "./Story.css";
 
@@ -12,7 +12,7 @@ interface Props {
   initialPlace?:string;
   scope?:string;
   changeFocus?(id:string|null):void;
-  graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
+  graph:{nodes:ReadonlyArray<{id:string;name:string}>}; paths:Paths; initial:string|null; inspect(id:string):void;
 }
 const campaignName=(id:string)=>id.replace(/^.*-c(\d+)$/i,"Campaign $1");
 const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
@@ -91,17 +91,50 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       : <ol key={ids[0]}>{ids.map(claim)}</ol>);
   }
   function adjacent(s:Chapter,g:Section){
-    if(g.activity!=="combat")return null;
+    if(g.activity!=="combat" && !g.actions.length)return null;
     return sessions.filter(t=>t.campaign===s.campaign&&Math.abs(t.session-s.session)===1).map(t=>{
       const [a,b]=t.session<s.session?[t,s]:[s,t];
-      const last=a.segments.filter(x=>x.activity==="combat").at(-1);
-      const first=b.segments.slice(0,3).find(x=>x.activity==="combat");
-      if(!last||!first||(s===a?last:first).id!==g.id)return null;
-      const link=b.links.find(l=>l.now.some(id=>first.members.includes(id))&&l.earlier.some(id=>last.members.includes(id)));
-      if(!link)return null;
-      const dest=(t===a?link.earlier:link.now).find(id=>(t===a?last:first).members.includes(id))!;
-      return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · shared evidence</button>;
+      const bridge=battleBridge(a,b);
+      if(!bridge || (s===a?bridge.from:bridge.to).id!==g.id)return null;
+      const dest=t===a?bridge.back:bridge.to.members[0];
+      if(!dest)return null;
+      if(!bridge.continuation)return <button key={chapterKey(t)} onClick={()=>go(dest)}>
+        {t===a?"Earlier action":"Opening battle"} · Session {t.session} · shared evidence
+      </button>;
+      return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · {t===a?"last":"first"} event in group · shared evidence</button>;
     });
+  }
+  function developmentPreview(id:string,prefix:string){
+    const claim=claims.get(id)!;
+    const label=names.get(id);
+    const title=label && label!=="?" ? label : "See recorded details";
+    const included=new Set(title.toLowerCase().split(" · "));
+    const fields=unique([claim.standing??"",claim.modality??"",claim.uncertainty??""])
+      .filter(field=>!included.has(field.toLowerCase()));
+    const roles=claim.roles.map(([rid,role])=>role+" · "+names.get(rid));
+    if(claim.predicate && claim.predicate!=="?")roles.splice(claim.roles[0]?.[1]==="actor"?1:0,0,"predicate · "+claim.predicate);
+    const details=[fields.join(" · "),roles.join(" / ")].filter(Boolean).join(" / ");
+    return <span key={id} className="story-preview story-cue">
+      {prefix && <strong>{prefix} · </strong>}{title}
+      {details && <small>{details}</small>}
+    </span>;
+  }
+  function previews(s:Chapter,members:string[],highlights:string[],pinned:string[],last?:string){
+    const fixed=new Set(pinned);
+    if(last)fixed.add(last);
+    const available=members.filter(id=>!fixed.has(id) && (s.positions[id].development || highlights.includes(id)));
+    // Retain the closing cue when there is no pinned outcome. Add earlier context in reading order.
+    const closing=!fixed.size ? available.at(-1) : undefined;
+    const extra=fixed.size<2 ? available[0] : undefined;
+    const selected=new Map<string,string>();
+    for(const id of members){
+      if(fixed.has(id))selected.set(id,id===last?"Last in group":"");
+      else if(id===closing || id===extra)selected.set(id,"Recap cue");
+    }
+    return selected;
+  }
+  function renderPreviews(selected:Map<string,string>){
+    return Array.from(selected,([id,label])=>developmentPreview(id,label));
   }
   function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
@@ -111,14 +144,23 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const preview=g.activity==="confrontation" && g.actions.length ? g.actions.at(-1) : decisions.at(-1)??hot.at(-1)??g.highlights.at(-1);
     const warning=g.highlights.filter(id=>claims.get(id)?.modality==="warning").at(-1);
     const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
-    const more=g.highlights.filter(id=>!pinned.includes(id));
+    // Extraction order can end on an attempt or an unresolved cliffhanger.
+    const last=g.activity==="combat" ? g.members.at(-1) : undefined;
+    const shown=previews(s,g.members,g.highlights,pinned,last);
+    // Rescues and other changes can occur outside individual attack cues.
+    const more=g.members.filter(id=>{
+      if(shown.has(id))return false;
+      const cue=s.positions[id].development;
+      return g.highlights.includes(id) || cue==="resolves" || cue==="revises" ||
+        (g.actions.includes(id) && (cue==="unresolved" || cue==="wording"));
+    });
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
       <summary>
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {pinned.map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
+        {renderPreviews(shown)}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
@@ -128,10 +170,9 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
     </details>
     {more.length>0 && <details className="story-developments">
-      <summary>{count(more.length,"more highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
+      <summary>Inspect {count(more.length,"highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
       <ol>{more.map(id=><li key={id}>
-        <small>{unique([claims.get(id)?.standing??"",claims.get(id)?.modality??"",claims.get(id)?.predicate??""]).join(" · ")}</small>
-        <p>{names.get(id)}</p>
+        {developmentPreview(id,g.actions.includes(id)?"Action cue":s.positions[id].development==="resolves"?"Marked as resolving":s.positions[id].development==="revises"?"Marked as revising":"")}
         <div className="story-tools"><button onClick={()=>inspect(id)}>Inspect evidence ↗</button></div>
       </li>)}</ol>
     </details>}
@@ -156,13 +197,13 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       const children=sections.slice(i,i+parent.children.length);
       i+=children.length-1;
       const members=children.flatMap(child=>child.members);
-      const preview=children.flatMap(child=>child.highlights).at(-1);
+      const highlights=children.flatMap(child=>child.highlights);
       result.push(<details className="story-series" key={parent.id} open={members.includes(target)||undefined}>
         <summary>
           <span className="story-tag">Related passages</span> <b>{parent.label}</b>
           <small>{count(members.length,"event")} · {count(children.length,"group")}</small>
           <span>{unique(children.map(child=>child.activity)).join(" · ")}</span>
-          {preview && <span className="story-preview">{names.get(preview)}</span>}
+          {renderPreviews(previews(s,members,highlights,highlights.slice(-1)))}
         </summary>
         <small>Consecutive entries share a scene label. Each group keeps its own evidence.</small>
         {children.map(child=>segment(s,child))}

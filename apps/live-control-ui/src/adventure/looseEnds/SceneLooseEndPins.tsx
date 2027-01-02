@@ -1,26 +1,32 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { useHostedAuthStatus } from "../../auth/HostedAuthGate";
 import { guestBuildActive } from "../../guestWorld/guestBuildSession";
 import { useSelectedWorld } from "../../selectedWorld/SelectedWorldContext";
-import { changeScenePin, listLooseEnds, listScenePins, type ScenePin, type Thread } from "./looseEndsApi";
+import { changeScenePin, listLooseEnds, listScenePins, type ScenePin, type ScenePinTarget, type Thread } from "./looseEndsApi";
 import { OpportunitiesPanel } from "./OpportunitiesPanel";
-import type { OpportunityScene } from "./opportunitiesApi";
 import "./sceneLooseEndPins.css";
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Try again.";
 }
 
-export function SceneLooseEndPins(target: OpportunityScene) {
+type SceneRevision = string | number | null;
+
+export function SceneLooseEndPins({ sourceRevision, ...target }: ScenePinTarget & { sourceRevision: SceneRevision }) {
   const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
   if (world.kind !== "managed" || world.worldId !== target.worldId || guestBuildActive() || (auth.status !== "authenticated" && auth.status !== "local_operator")) return null;
-  return <ScenePinPanel key={JSON.stringify([auth.subject, target])} target={target} />;
+  // Run edition changes still revalidate the scene and its cue list.
+  const key = JSON.stringify([auth.subject, target.worldId, target.surface, target.workId, target.sceneId,
+    target.surface === "run" ? sourceRevision : null]);
+  return <ScenePinPanel key={key} target={target} sourceRevision={sourceRevision} />;
 }
 
-function ScenePinPanel({ target }: { target: OpportunityScene }) {
+function ScenePinPanel({ target, sourceRevision }: { target: ScenePinTarget; sourceRevision: SceneRevision }) {
   const { worldId, surface, workId, sceneId } = target;
+  const scene = useMemo(() => ({ worldId, surface, workId, sceneId }), [worldId, surface, workId, sceneId]);
+  const savingScene = sourceRevision === null;
   const [pins, setPins] = useState<ScenePin[]>();
   const [threads, setThreads] = useState<Thread[]>();
   const [selecting, setSelecting] = useState(false);
@@ -56,14 +62,14 @@ function ScenePinPanel({ target }: { target: OpportunityScene }) {
   useEffect(() => () => mutation.current?.abort(), []);
 
   async function setPin(threadId: string, pinned: boolean, cue: string) {
-    if (mutation.current) return;
+    if (savingScene || mutation.current) return;
     const controller = new AbortController();
     mutation.current = controller;
     setBusy(true);
     setPinError("");
     setNotice("");
     try {
-      const result = await changeScenePin(target, threadId, pinned, cue, controller.signal);
+      const result = await changeScenePin(scene, threadId, pinned, cue, controller.signal);
       if (!controller.signal.aborted) {
         setPins(result);
         setSelecting(false);
@@ -104,7 +110,7 @@ function ScenePinPanel({ target }: { target: OpportunityScene }) {
     {!!pins?.length && <ul>
       {pins.map(pin => <li key={pin.thread_id}>
         <div><strong>{pin.title}</strong>{pin.cue && <p>{pin.cue}</p>}</div>
-        <button type="button" aria-label={`Unpin ${pin.title}`} title="Remove from this card" disabled={busy}
+        <button type="button" aria-label={`Unpin ${pin.title}`} title="Remove from this card" disabled={busy || savingScene}
           onClick={() => void setPin(pin.thread_id, false, "")}>×</button>
       </li>)}
     </ul>}
@@ -113,17 +119,17 @@ function ScenePinPanel({ target }: { target: OpportunityScene }) {
       {!threads && !pickerError && <p role="status">Loading loose ends…</p>}
       {available?.length === 0 && <p>No loose ends available to pin. Create one in the World ledger.</p>}
       {!!available?.length && <>
-        <label>Loose end<select name="thread_id" required defaultValue="" disabled={busy}>
+        <label>Loose end<select name="thread_id" required defaultValue="" disabled={busy || savingScene}>
           <option value="">Choose a loose end</option>
           {available.map(thread => <option key={thread.thread_id} value={thread.thread_id}>
             {thread.title}{thread.scope_label && ` · ${thread.scope_label}`}
           </option>)}
         </select></label>
-        <label>Cue (optional)<textarea name="cue" rows={2} maxLength={300} disabled={busy} /></label>
-        <button type="submit" disabled={busy}>Pin to card</button>
+        <label>Cue (optional)<textarea name="cue" rows={2} maxLength={300} disabled={busy || savingScene} /></label>
+        <button type="submit" disabled={busy || savingScene}>Pin to card</button>
       </>}
       <button type="button" disabled={busy} onClick={() => setSelecting(false)}>Cancel</button>
-    </form> : <button type="button" disabled={busy} onClick={openPicker}>＋ Pin a loose end</button>)}
-    {pins && <OpportunitiesPanel worldId={worldId} scene={target} />}
+    </form> : <button type="button" disabled={busy || savingScene} onClick={openPicker}>＋ Pin a loose end</button>)}
+    {pins && <OpportunitiesPanel worldId={worldId} scene={scene} sourceRevision={sourceRevision} />}
   </aside>;
 }

@@ -50,7 +50,8 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
       });
     }
 
-    function onSave() {
+    function onSourceSave(event: Event) {
+      if (!(event instanceof CustomEvent) || event.detail !== worldId) return;
       stopRead();
       refresh(true);
     }
@@ -66,12 +67,12 @@ export function useWorldIndexingStatus(worldId: string | null, checkOnMount: boo
 
     setPendingScope(null);
     if (checkOnMount) refresh();
-    window.addEventListener("buddy:document-saved", onSave);
+    window.addEventListener("buddy:search-source-saved", onSourceSave);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopRead();
-      window.removeEventListener("buddy:document-saved", onSave);
+      window.removeEventListener("buddy:search-source-saved", onSourceSave);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

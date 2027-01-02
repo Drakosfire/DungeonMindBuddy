@@ -140,7 +140,7 @@ def test_native_snapshot_preserves_directed_roles_after_commit(craft):
         resolve,
     )
     from graph_memory.extraction.corpus_reader.role_graph import Endpoint, project
-    from graph_memory.extraction.corpus_reader.paths import paths
+    from graph_memory.extraction.corpus_reader.paths import admitted_index, paths
 
     endpoints = []
     for a in graph.assertions:
@@ -160,6 +160,11 @@ def test_native_snapshot_preserves_directed_roles_after_commit(craft):
     role_graph = project(endpoints, resolve([e.occurrence for e in endpoints], []))
     result = paths(role_graph, graph.assertions, world=case.space)
     [claim] = result["claims"]
+    labels = {}
+    assert admitted_index(graph.assertions, labels=labels) == admitted_index(graph.assertions)
+    assert labels[claim["id"]] == {" ".join(summary.value.value.split())}
+    for rid, role, _ in claim["roles"]:
+        assert labels[rid] == {roles[role]}
     assert claim["predicate"] == record.record["predicate"]
     assert claim["standing"] == record.record["standing"]
     assert claim["modality"] == record.record["modality"]

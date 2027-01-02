@@ -32,11 +32,15 @@ def test_proper_utf8_support(text):
 
 
 @pytest.mark.parametrize("existing", [True, False])
-def test_current_passages_without_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, existing):
+@pytest.mark.parametrize(("markdown", "term"), [
+    ("# Night crossing\n\nThe ferryman answers to Indigo.\n\nRain falls on the path.\n\nThe morning is bright.\n", "Indigo"),
+    ("The lantern is on the table. The inscription reads Opalglimmeralder.", "Opalglimmeralder"),
+], ids=("paragraphs", "word-at-byte-boundary"))
+def test_current_passages_without_graph(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, existing, markdown, term,
+):
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
-    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
-        "# Night crossing\n\nThe ferryman answers to Indigo.\n\nRain falls on the path.\n\nThe morning is bright.\n"
-    ))
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=markdown)
     saved = native.get_committed_page_snapshot(tmp_path, page.document_id)
     pins = dict(expected_revision=saved.loaded_revision, expected_body_sha256=saved.content_sha256,
                 expected_campaign_id=world.world_id)
@@ -69,12 +73,12 @@ def test_current_passages_without_graph(tmp_path, monkeypatch, application_state
     assert len(context.admitted_source_metadata) == 1
     # Core currently applies its whole-body transfer guard to term batches too.
     # Prove index availability independently from the order of the opaque refs.
-    searches = [search_admitted_native_spans(context.access, [ref], ("indigo",))
+    searches = [search_admitted_native_spans(context.access, [ref], (term.casefold(),))
                 for ref in result.evidence]
     assert all(search.complete and search.scanned_spans == 1 for search in searches)
     match, = [match for search in searches for match in search.matches]
     passage = open_admitted_native_span(context.access, match.pin)
-    assert "Indigo" in passage.text and passage.text != saved.markdown
+    assert term in passage.text and passage.text != saved.markdown
     from pydantic import TypeAdapter
     from application_state.agent_conversation import native_corpus as records
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
@@ -299,6 +303,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     from application_state.content import pages
     from application_state.ingest.document_search_work import pending_document_search_work
     from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import page_search_backfill as search
     from apps.live_control_server.services import saved_recap_passages as publisher
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -337,6 +342,12 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     def deny(_):
         raise PermissionError("access revoked")
 
+    background = search._BackgroundPublisher(tmp_path, authorize, 15)
+
+    def sweep(worker):
+        return search._sweep(tmp_path, None, authorize, lambda: False,
+                             publish_work=worker, prepare_batch=worker.prepare_batch)
+
     with monkeypatch.context() as patch:
         class ReachedSnapshot(Exception):
             pass
@@ -349,10 +360,36 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
             publish(stale, deny)
         with pytest.raises(publisher.admission.RetainedRecapBindingMismatch):
             publish(stale)
-        for other in (replace(stale, object_revision=stale.object_revision + 1),
-                      replace(stale, recap_session=32), replace(stale, binding_version=first.binding_version)):
+        unrelated = [
+            replace(stale, object_revision=stale.object_revision + 1),
+            replace(stale, recap_session=32),
+            replace(stale, native_world_id="foreign-native-world"),
+            replace(stale, binding_version=first.binding_version),
+            replace(stale, binding_recheck=False),
+        ]
+        for other in unrelated:
             with pytest.raises(ReachedSnapshot):
                 publish(other)
+        assert publisher.stale_recap_bindings([stale, *unrelated]) == [stale]
+
+        attempted = []
+        ordinary = search._publish
+
+        def record_attempt(root, world_id, authorize_world, work):
+            attempted.append(work)
+            return ordinary(root, world_id, authorize_world, work)
+
+        patch.setattr(search, "_publish", record_attempt)
+        assert sweep(background) == (0, 1)
+        assert sweep(background) == (0, 1)
+        assert attempted == []
+
+        def unavailable(_):
+            raise TimeoutError("synthetic batch failure")
+
+        patch.setattr(search, "stale_recap_bindings", unavailable)
+        assert sweep(search._BackgroundPublisher(tmp_path, authorize, 15)) == (0, 1)
+        assert attempted == [stale]
 
     assert pending() == [stale]
     snapshot = pages.snapshot_page(page.document_id, world_id=world.world_id)
@@ -364,7 +401,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     fresh, = pending()
     assert not fresh.binding_recheck
     assert fresh.generation > stale.generation
-    assert publish(fresh)
+    assert sweep(background) == (1, 0)
     assert not pending()
 
 
@@ -528,7 +565,7 @@ def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(
 
     monkeypatch.setattr(search, "_publish", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
 
     for now in range(0, 301, 15):
         assert not attempt(old)
@@ -597,7 +634,7 @@ def test_background_search_slow_retries_for_proven_stale_recap_only(tmp_path, mo
 
     monkeypatch.setattr(search, "publish_pending_recap", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
     assert not attempt(old)
     assert not attempt(fresh)
     now = 15
@@ -682,7 +719,8 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     asyncio.run(asyncio.wait_for(run(), timeout=5))
 
 
-def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pause_in_batch", [False, True])
+def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch, pause_in_batch):
     import asyncio
     import threading
     from contextlib import nullcontext
@@ -696,6 +734,9 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
     conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
     monkeypatch.setattr(transactions, "connect", lambda _: conn)
     older = [SimpleNamespace(generation=n, document_class=None, recap_session=None, binding_recheck=False) for n in (1, 2)]
+    if pause_in_batch:
+        older[0] = SimpleNamespace(generation=1, document_class="recap", recap_session=8,
+                                   recap_campaign_id="campaign", binding_recheck=True, world_id="previous")
     saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104, binding_recheck=False)]
     source_id = UUID(int=3)
     started, release = threading.Event(), threading.Event()
@@ -714,7 +755,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
 
         def publish(root, work, *, authorize_world):
             seen.append(work.generation)
-            if work.generation == 1:
+            if work.generation == 1 and not pause_in_batch:
                 started.set()
                 assert release.wait(5)
                 raise TimeoutError("Older recovery work failed")
@@ -722,6 +763,13 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
                 loop.call_soon_threadsafe(stop.set)
             return True
 
+        def preflight(work_items):
+            assert pause_in_batch and work_items == older[:1]
+            started.set()
+            assert release.wait(5)
+            raise TimeoutError("Recovery batch could not verify the retained records")
+
+        monkeypatch.setattr(search, "stale_recap_bindings", preflight)
         monkeypatch.setattr(search, "pending_document_search_work", pending)
         monkeypatch.setattr(search, "publish_pending_page", publish)
         monkeypatch.setattr(search, "publish_pending_recap", publish)
@@ -730,7 +778,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             assert await asyncio.to_thread(started.wait, 5)
             with transactions.unit_of_work() as active:
                 wake_search_after_page_save(active, world_id="recent", source_id=source_id)
-                assert seen == [1]
+                assert seen == ([] if pause_in_batch else [1])
             release.set()
             await asyncio.wait_for(worker, 5)
         finally:
@@ -739,7 +787,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             await worker
 
     asyncio.run(run())
-    assert seen == [1, 3, 2]
+    assert seen == ([3, 1, 2] if pause_in_batch else [1, 3, 2])
 
 
 def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
@@ -995,6 +1043,81 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
     assert current_page_passages(current, selected_source=old_source) == ({}, False)
     with pytest.raises(ValueError, match="Selected source authority changed"):
         current_page_passages(original, selected_source=selected)
+
+
+@pytest.mark.parametrize(("during_fact_read", "unrelated"), [(True, True), (False, True), (False, False)])
+def test_connections_release_during_source_publication(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, during_fact_read, unrelated,
+):
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.models.native_graph_explorer import NativeGraphPathsRequest
+    from apps.live_control_server.services import native_graph_paths as paths
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from apps.live_control_server.services.world_container_registry import create_world_container
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    selected, _ = _committed_source(tmp_path, provisioned=True)
+    other, _ = _committed_source(
+        tmp_path, world=create_world_container(name="Separate Connections Test World"),
+        provisioned=True, markdown="A separate ledger awaits indexing.",
+    )
+    assert selected.world_id != other.world_id
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def reconcile(world):
+        assert not reconcile_page_search(
+            tmp_path, world_id=world.world_id, authorize_world=lambda _: None,
+        ).pending
+
+    reconcile(selected)
+    source = prepare_native_source_context(managed_world_id=selected.world_id, principal=principal)
+    revision = source.access.revision_id
+    with unit_of_work() as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET binding_version = binding_version + 1, status = 'active',
+                   validated_at = clock_timestamp(), validated_head_revision_id = %s,
+                   initialization_revision_id = %s
+               WHERE world_id = %s""",
+            (revision, revision, selected.world_id),
+        )
+    bound, _ = paths.explorer._authorized_binding(selected.world_id, principal)
+    pinned = paths.admission.record_name_scope(bound, principal).head
+    request = NativeGraphPathsRequest(
+        managed_world_id=selected.world_id, native_world_id=bound["native_world_id"],
+        binding_version=bound["binding_version"], revision_id=pinned.revision_id,
+    )
+    control = paths.read_paths(request, principal)
+    if unrelated:
+        changed = other
+    else:
+        changed, _ = _committed_source(
+            tmp_path, world=selected, provisioned=True, markdown="A new source in the selected World.",
+        )
+
+    entered = False
+    attribute = "read_visible_record_facts" if during_fact_read else "_roles"
+    original = getattr(paths, attribute)
+
+    def publish_during_read(*args, **kwargs):
+        nonlocal entered
+        assert not entered
+        entered = True
+        reconcile(changed)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(paths, "_retained", paths._LastIndex())
+    monkeypatch.setattr(paths, attribute, publish_during_read)
+    if unrelated:
+        assert paths.read_paths(request, principal) == control
+    else:
+        with pytest.raises(paths.explorer.NativeGraphExplorerError, match="Refresh the graph") as error:
+            paths.read_paths(request, principal)
+        assert error.value.status == 409
+    assert entered
+    latest = paths.admission.record_name_scope(bound, principal).head
+    assert latest.source_epoch > pinned.source_epoch
+    assert (latest.revision_id == pinned.revision_id) is unrelated
 
 
 def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
