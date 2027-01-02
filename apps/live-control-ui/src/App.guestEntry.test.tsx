@@ -1011,7 +1011,12 @@ describe("canonical local guest entry", () => {
     expect(window.location.pathname + window.location.search).toBe("/build?world=world-a");
   });
 
-  it.each(["/", "/?world=world-a"])("checks external continuation on %s without retargeting focused Sessions", async path => {
+  it.each([
+    ["/", "sessions"],
+    ["/?world=world-a", "sessions"],
+    ["/", "connections"],
+    ["/?world=world-a", "connections"],
+  ])("checks external continuation on %s without retargeting focused %s", async (path, view) => {
     window.history.replaceState({}, "", path);
     const key = "buddy:home-continuation:owner-a";
     const a = JSON.stringify({ worldName: "World A", href: "/graph?world=world-a" });
@@ -1019,20 +1024,21 @@ describe("canonical local guest entry", () => {
     localStorage.setItem(key, a);
     vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
     render(<App />);
-    const original = await screen.findByRole("link", { name: "Open sessions in World A" });
+    const linkName = (world: string) => view === "sessions" ? "Open sessions in " + world : "Explore connections";
+    const original = await screen.findByRole("link", { name: linkName("World A") });
     original.focus();
     expect(original).toHaveFocus();
     localStorage.setItem(key, b);
     act(() => { window.dispatchEvent(new StorageEvent("storage", { key, newValue: b, oldValue: a })); });
-    expect(original).toHaveAttribute("href", "/graph?world=world-a&view=sessions");
+    expect(original).toHaveAttribute("href", "/graph?world=world-a&view=" + view);
     if (path === "/") {
       expect(original).not.toBeInTheDocument();
-      const next = screen.getByRole("link", { name: "Open sessions in World B" });
-      expect(next).toHaveAttribute("href", "/graph?world=world-b&view=sessions");
+      const next = screen.getByRole("link", { name: linkName("World B") });
+      expect(next).toHaveAttribute("href", "/graph?world=world-b&view=" + view);
       expect(next).not.toHaveFocus();
     } else {
       expect(original).toHaveFocus();
-      expect(screen.queryByRole("link", { name: "Open sessions in World B" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: linkName("World A") })).toBe(original);
     }
   });
 

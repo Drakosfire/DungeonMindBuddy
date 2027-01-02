@@ -57,7 +57,7 @@ export function WorldWelcome({ route, createWorld, continuation }: {
       {continuation && <a className="signed-in-home__continue" href={continuation.href} onClick={interceptPrimaryNavigationClick}>
         <span aria-hidden="true">▶</span> Continue {continuation.worldName}
       </a>}
-      {continuation?.worldId && <div className="signed-in-home__graph-links">
+      {continuation?.worldId && <div key={continuation.worldId} className="signed-in-home__graph-links">
         <a className="signed-in-home__continue signed-in-home__sessions"
           href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=sessions"}>Open sessions in {continuation.worldName}</a>
         <a className="signed-in-home__continue signed-in-home__sessions"
