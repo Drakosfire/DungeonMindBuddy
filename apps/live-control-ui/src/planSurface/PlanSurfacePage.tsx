@@ -3992,7 +3992,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           {status === "ready" && !sourceEditing && worldId && documentId && navigationSceneId &&
             (cueSourceRevision !== null || keepSavingCueScene) &&
             <SceneLooseEndPins worldId={worldId} surface="prep" workId={documentId} sceneId={navigationSceneId}
-              sourceRevision={cueSourceRevision} />}
+              sourceRevision={saving ? null : cueSourceRevision} />}
           </div>
           </div>
         </div>
