@@ -502,6 +502,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     uses this same algorithm without manufacturing a second provider response.
     """
     from .plan_contextual_targets import is_question
+    if getattr(evidence, "creative_selection", False) and isinstance(candidate, dict):
+        from .creative_writer import FORMAT, split
+        candidate, _ = split(candidate, format_name=FORMAT, messages=evidence.output_work_frame["dialogue_reference"])
     if getattr(evidence, "revision_input", None) is not None:
         from .revision_output import completion_for
         return completion_for(candidate, receipt, execution, authorization, evidence.revision_input)

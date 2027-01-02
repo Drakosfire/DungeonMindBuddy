@@ -411,6 +411,8 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         direct = (not allow_retained_format and graph_execution.policy.action.surface_id == "world"
                   and not frame.lookups and len(body["input"]) == 3
                   and set(strict_json(body["input"][2]["content"])) == {"user_question"})
+        if evidence.creative_selection:
+            direct = True
         if (not direct and not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
                 history=bool(getattr(receipt.assembled_input, "included_history", ())))
                 # Run guests use the ordinary answer format even with cited history.
@@ -447,6 +449,11 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
                 version = 7
         output_format=native_output_format(evidence.frame,frame,evidence.output_work_frame,
             build_local=evidence.build_local,format_version=version,execution=graph_execution)
+        if evidence.creative_selection:
+            from .creative_writer import answer_format, GUIDANCE
+            if frame.lookups or GUIDANCE not in body.get("instructions", "").split("\n\n"):
+                raise ValueError("Missing direct discussion decision guidance")
+            output_format = answer_format(output_format, evidence.output_work_frame["dialogue_reference"])
     if (auth.request_envelope_sha256 != expected_envelope_sha256
             or included.request_envelope_sha256 != expected_envelope_sha256
             or auth.matched_outputs != outputs or included.matched_outputs != outputs

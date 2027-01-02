@@ -195,3 +195,9 @@ stop before source preparation. That event establishes the limit only.
 Verify the selection, authorization, actual read outcome and final writer
 input separately. A stop alone proves neither a successful read nor the
 eligibility of another review.
+
+### Local creative decisions
+
+On a fresh isolated GM fixture, add `"creative_decisions": true` to the v1 manifest. Omission retains the original digest, instructions and wire. This local study uses the original World Send, Pi loop, writer and App completion transaction. No extra provider request. Inspect the private writer response for `creative_decision` on direct follow-ups with history. The initial turn can supply an offer but cannot adopt it. The original speaker pairs, actor and World must match. Only direct workspace and Build discussion with eligible World lore can contribute. Campaign recaps, unrelated authority and unavailable origins are excluded.
+
+The typed proposal references a zero-based prior exchange. The App owner checks the actual range before writing. A missing selection, unknown offer, changed page or failed optional update must preserve the answer. Inspect the current App revision separately from the proposal. A withdrawal leaves no reusable choice. Records are private preparation, grant no tools and cannot establish facts. No hosted activation or cross-conversation injection in this step.

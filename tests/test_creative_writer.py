@@ -109,8 +109,6 @@ def test_proposal(operation):
 @pytest.mark.parametrize(
     "override",
     [
-        dict(offer_exchange=-1),
-        dict(offer_exchange=2),
         dict(offer_exchange=True),
         dict(operation="save"),
         dict(operation="withdraw"),
@@ -162,3 +160,15 @@ def test_component_is_scoped_to_direct_history_and_bound_to_the_manifest():
         compose_response_prompt(
             world_discussion=True, direct_dialogue=True, answer_schema=schema
         )
+
+
+@pytest.mark.parametrize("index", [-1, 2])
+def test_bad_reference_drops_only_the_memory(index):
+    wire = {
+        **ANSWER,
+        "creative_decision": dict(
+            operation="adopt", offer_exchange=index, choice=CHOICE
+        ),
+    }
+    Draft202012Validator(answer_format(BASE_FORMAT, HISTORY)["schema"]).validate(wire)
+    assert split(wire, format_name=FORMAT, messages=HISTORY) == (ANSWER, None)
