@@ -11,7 +11,7 @@ from .claim_relations import Argument, interpret
 from .role_graph import RoleGraph
 from .subject_facets import subject
 
-_CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
+CORPUS_CONTEXT_SCHEMA = "dungeonbuddy.domain_metadata:world_context_v1"
 
 
 def _pin(meta):
@@ -42,7 +42,7 @@ def admitted_index(assertions):
             continue
         for extension in m.domain_metadata:
             p = extension.payload
-            if extension.schema_term != _CONTEXT or not isinstance(p, Mapping):
+            if extension.schema_term != CORPUS_CONTEXT_SCHEMA or not isinstance(p, Mapping):
                 continue
             subject = a.subject_entity_id
             if p.get("schema") == "dmb_corpus_claim_v1":
