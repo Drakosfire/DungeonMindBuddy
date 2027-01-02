@@ -86,6 +86,17 @@ def _excerpt(world, origin, work, *, orientation=False):
             text = selected_playable_source_for_read(text, PlayableTarget(target.kind, target.id))
     # Resolve scope on the exact bytes first. Remove product-only locators
     # before taking a bounded excerpt so truncation cannot split a control.
+    if orientation and pin.kind == "build":
+        from application_state.content.page_presentation import leading_yaml
+
+        # A Build header can look like a heading or open a code fence.
+        # Remove it before parsing links or extracting the introduction.
+        if "\x00" in text:
+            raise ValueError("No usable saved text")
+        if header := leading_yaml(text):
+            text = text.removeprefix(header)
+            if not text.strip():
+                text = "Title only"
     title = project_retained_source_markdown(title)
     text = project_retained_source_markdown(text)
     if "dmb-playable-element:" in text:
