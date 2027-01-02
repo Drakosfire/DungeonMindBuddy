@@ -299,6 +299,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     from application_state.content import pages
     from application_state.ingest.document_search_work import pending_document_search_work
     from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import page_search_backfill as search
     from apps.live_control_server.services import saved_recap_passages as publisher
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -337,6 +338,12 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     def deny(_):
         raise PermissionError("access revoked")
 
+    background = search._BackgroundPublisher(tmp_path, authorize, 15)
+
+    def sweep(worker):
+        return search._sweep(tmp_path, None, authorize, lambda: False,
+                             publish_work=worker, prepare_batch=worker.prepare_batch)
+
     with monkeypatch.context() as patch:
         class ReachedSnapshot(Exception):
             pass
@@ -349,10 +356,35 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
             publish(stale, deny)
         with pytest.raises(publisher.admission.RetainedRecapBindingMismatch):
             publish(stale)
-        for other in (replace(stale, object_revision=stale.object_revision + 1),
-                      replace(stale, recap_session=32), replace(stale, binding_version=first.binding_version)):
+        unrelated = [
+            replace(stale, object_revision=stale.object_revision + 1),
+            replace(stale, recap_session=32),
+            replace(stale, binding_version=first.binding_version),
+            replace(stale, binding_recheck=False),
+        ]
+        for other in unrelated:
             with pytest.raises(ReachedSnapshot):
                 publish(other)
+        assert publisher.stale_recap_bindings([stale, *unrelated]) == [stale]
+
+        attempted = []
+        ordinary = search._publish
+
+        def record_attempt(root, world_id, authorize_world, work):
+            attempted.append(work)
+            return ordinary(root, world_id, authorize_world, work)
+
+        patch.setattr(search, "_publish", record_attempt)
+        assert sweep(background) == (0, 1)
+        assert sweep(background) == (0, 1)
+        assert attempted == []
+
+        def unavailable(_):
+            raise TimeoutError("synthetic batch failure")
+
+        patch.setattr(search, "stale_recap_bindings", unavailable)
+        assert sweep(search._BackgroundPublisher(tmp_path, authorize, 15)) == (0, 1)
+        assert attempted == [stale]
 
     assert pending() == [stale]
     snapshot = pages.snapshot_page(page.document_id, world_id=world.world_id)
@@ -364,7 +396,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     fresh, = pending()
     assert not fresh.binding_recheck
     assert fresh.generation > stale.generation
-    assert publish(fresh)
+    assert sweep(background) == (1, 0)
     assert not pending()
 
 
@@ -528,7 +560,7 @@ def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(
 
     monkeypatch.setattr(search, "_publish", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
 
     for now in range(0, 301, 15):
         assert not attempt(old)
@@ -597,7 +629,7 @@ def test_background_search_slow_retries_for_proven_stale_recap_only(tmp_path, mo
 
     monkeypatch.setattr(search, "publish_pending_recap", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
     assert not attempt(old)
     assert not attempt(fresh)
     now = 15

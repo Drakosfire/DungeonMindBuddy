@@ -294,22 +294,32 @@ def cas_update_run_lineage(
 def run_lineage(
     conn: psycopg.Connection, run_id: str, *, world_id: str | None = None
 ) -> list[ExtractionRun]:
-    # Valid links are reciprocal. Following incoming links also catches stray
-    # references. An unmatched outgoing link fails validation as a missing peer.
-    # UNION deduplicates IDs so even a cycle terminates before validation.
+    return run_lineages(conn, [run_id], world_id=world_id).get(run_id, [])
+
+
+def run_lineages(
+    conn: psycopg.Connection, run_ids: list[str], *, world_id: str | None = None,
+) -> dict[str, list[ExtractionRun]]:
+    if not run_ids:
+        return {}
+    # Follow incoming links to catch stray references. An unmatched outgoing
+    # link fails validation as a missing peer. UNION bounds cycles per root.
     scope = f" AND {_SOURCE_SCOPE_SQL}" if world_id is not None else ""
+    grouped: dict[str, list[ExtractionRun]] = {}
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
-            WITH RECURSIVE linked(id) AS (
-                SELECT run_id FROM ingest.run WHERE run_id = %s{scope}
+            WITH RECURSIVE linked(root_id, id) AS (
+                SELECT run_id, run_id FROM ingest.run WHERE run_id = ANY(%s::text[]){scope}
                 UNION
-                SELECT run_id FROM linked JOIN ingest.run
+                SELECT linked.root_id, run_id FROM linked JOIN ingest.run
                   ON (supersedes_run_id = linked.id OR superseded_by_run_id = linked.id)
                   {scope}
             )
-            SELECT {_RUN_COLUMNS} FROM ingest.run JOIN linked ON run_id = linked.id
+            SELECT linked.root_id, {_RUN_COLUMNS} FROM ingest.run JOIN linked ON run_id = linked.id
             """,
-            (run_id, world_id, world_id) if world_id is not None else (run_id,),
+            (run_ids, world_id, world_id) if world_id is not None else (run_ids,),
         )
-        return [_run_from_row(row) for row in cur]
+        for row in cur:
+            grouped.setdefault(row["root_id"], []).append(_run_from_row(row))
+    return grouped
