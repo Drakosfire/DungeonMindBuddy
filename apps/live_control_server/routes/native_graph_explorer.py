@@ -264,6 +264,18 @@ def graph_paths(
     return _call(read_paths, body, principal, service_guards_read=True)
 
 
+@router.post("/sessions")
+def graph_sessions(
+    body: NativeGraphExplorerWorldRequest,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+    response: Response,
+):
+    from ..services.native_graph_paths import read_sessions
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return _call(read_sessions, body, principal, service_guards_read=True)
+
+
 @router.post("/graph")
 def graph(
     body: NativeGraphExplorerGraphRequest,
