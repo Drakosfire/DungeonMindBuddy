@@ -761,6 +761,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     pos=fin.text.index("ghost")
     mention=changed(fin.occurrence,surface="ghost",key=changed(
         fin.occurrence.key,role="mention:text",start=pos,end=pos+5))
+    from application_state.ingest import role_decisions
     from graph_memory.extraction.corpus_reader import role_graph
 
     build_mentions = role_graph.mention_sources
@@ -772,6 +773,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
 
     with monkeypatch.context() as patch:
         patch.setattr(role_graph, "mention_sources", count_mentions)
+        # Count the replay-side import too if replay builds its own index.
+        if hasattr(role_decisions, "mention_sources"):
+            patch.setattr(role_decisions, "mention_sources", count_mentions)
         cited = graph(Decision("ghost", mention, "type/ghost", "literal mention only"))
         assert len(builds) == 1
         assert graph() == cited
