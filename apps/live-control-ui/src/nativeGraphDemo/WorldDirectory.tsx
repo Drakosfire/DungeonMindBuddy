@@ -67,10 +67,11 @@ interface Props {
   graph:NativeGraph;
   paths:Paths;
   initial?:string|null;
+  findScenes?(label:string):void;
   follow(id:string,story:boolean):void;
 }
 
-export function WorldDirectory({graph,paths,follow,initial}:Props){
+export function WorldDirectory({graph,paths,follow,initial,findScenes}:Props){
   const entries=useMemo(()=>directory(graph,paths),[graph,paths]);
   const labels=useMemo(()=>{
     const byLabel=new Map<string,Set<Entry>>();
@@ -101,6 +102,9 @@ export function WorldDirectory({graph,paths,follow,initial}:Props){
     const exact=(e:Entry)=>Number([...e.names].some(n=>n.toLowerCase()===needle));
     hits.sort((a,b)=>exact(b)-exact(a));
   }
+  const sceneSessions=needle && findScenes ? paths.narrative?.sessions.filter(s=>
+    Object.values(s.positions).some(p=>p.scene.toLowerCase().includes(needle))
+  ).length : 0;
   const first=page*12;
   return <>
     <div className="buddy-paths-tools">
@@ -120,6 +124,9 @@ export function WorldDirectory({graph,paths,follow,initial}:Props){
       <button disabled={!page} onClick={()=>turn(page-1)}>Previous</button>
       <button disabled={first+12>=hits.length} onClick={()=>turn(page+1)}>Next</button>
     </div>
+    {Boolean(sceneSessions) && <button onClick={()=>findScenes?.(query.trim())}>
+      Search scene labels · {sceneSessions} {sceneSessions===1?"session":"sessions"}
+    </button>}
     <div className="buddy-paths-list world-directory" key={JSON.stringify([query,kind,page])}>
       {hits.slice(first,first+12).map(e=>{
         const sample=[...e.claims][0];

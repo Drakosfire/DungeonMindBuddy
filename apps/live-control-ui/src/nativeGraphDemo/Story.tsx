@@ -8,6 +8,7 @@ import type {Paths,Chapter,Segment} from "./graphPaths";
 import "./Story.css";
 
 interface Props {
+  initialPlace?:string;
   scope?:string;
   changeFocus?(id:string|null):void;
   graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
@@ -17,7 +18,7 @@ const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
 const unique=(values:string[])=>Array.from(new Set(values.filter(v=>v && v!=="?")));
 const chapterKey=(s:Chapter)=>JSON.stringify([s.campaign,s.session,s.source]);
 
-export function Story({graph,paths,initial,inspect,scope,changeFocus}:Props) {
+export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlace}:Props) {
   const data=paths.narrative!;
   const [query,setQuery]=useState("");
   const [person,focus]=useState<string|null>(()=> {
@@ -25,7 +26,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus}:Props) {
     const ids=new Set(paths.groups.find(g=>g.includes(initial))??[initial]);
     return paths.claims.some(c=>c.kind!=="reference" && (initial===c.id || c.roles.some(([rid])=>ids.has(rid))))?initial:null;
   });
-  const [place,locate]=useState("");
+  const [place,locate]=useState(initialPlace??"");
   const [choice,choose]=useState("");
   const [sourceOrder,source]=useState(false);
   const [target,jump]=useState("");
@@ -194,7 +195,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus}:Props) {
     <div className="story-scroll" key={JSON.stringify([current&&chapterKey(current),person,query,place,target,sourceOrder])}>
       {data.unplaced>0 && <p>{data.unplaced} records could not be placed. See all connections.</p>}
       {!current ? <p>No matching recap. Clear filters or try another name.</p> : <>
-        <p className="story-caption">{active?"Matching scenes with context":"Suggested scenes"} · {count(displayed.length,"group")} · {count(sections.reduce((sum,g)=>sum+g.members.length,0),"event")} · {count(links.length,"historical link")}</p>
+        <p className="story-caption">{location?"Scene label matches with context":active?"Matching scenes with context":"Suggested scenes"} · {count(displayed.length,"group")} · {count(sections.reduce((sum,g)=>sum+g.members.length,0),"event")} · {count(links.length,"historical link")}</p>
         {edits.status}
         {target && <ul className="story-destination">{claim(target)}</ul>}
         {developments.length>0 && <details className="story-history" key={JSON.stringify([chapterKey(current),query,location,person])}>
