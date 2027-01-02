@@ -4223,6 +4223,8 @@ def test_hosted_plan_editor_save_preserves_exact_revisions(hosted, application_s
     from fastapi import HTTPException
 
     from application_state.content import service as content
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.routes import live as live_routes
     from apps.live_control_server.services import tiptap_markdown_write
 
     catalog.save_world(hosted.records["managed"], expected_revision=0)
@@ -4245,8 +4247,21 @@ def test_hosted_plan_editor_save_preserves_exact_revisions(hosted, application_s
     assert hosted.client.request("POST", path + "?world_id=managed", json=body).status_code == 403
     assert hosted.client.request("POST", path, json={**body, "expected_revision": base.object_revision + 1}).status_code == 409
 
-    save = hosted.client.request("POST", path, json=body)
+    observations = []
+    save_editor = live_routes.save_plan_editor
+
+    def observe_save(**kwargs):
+        with observe_storage() as metrics:
+            result = save_editor(**kwargs)
+        observations.append(metrics)
+        return result
+
+    with monkeypatch.context() as observe:
+        observe.setattr(live_routes, "save_plan_editor", observe_save)
+        save = hosted.client.request("POST", path, json=body)
     assert save.status_code == 200, save.text
+    assert len(observations) == 1
+    assert observations[0]["connection"].count == 2
     receipt = save.json()
     assert receipt["registry_revision"] == receipt["committed_revision"] == base.object_revision + 2
     assert receipt["revision_n"] == first.revision_n + 1
