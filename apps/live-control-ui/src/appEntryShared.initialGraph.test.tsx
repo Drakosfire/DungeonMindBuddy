@@ -8,24 +8,101 @@ import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { NativeGraphDemoApiError } from "./nativeGraphDemo/nativeGraphDemoApi";
 
-const { readGraph, readOperation, confirmChange, readChange, readCreateContext } = vi.hoisted(() => ({
+const { readGraph, readOperation, confirmChange, readChange, readCreateContext, readSessions, inspectCurrentNode } = vi.hoisted(() => ({
   readGraph: vi.fn(), readOperation: vi.fn(), confirmChange: vi.fn(), readChange: vi.fn(), readCreateContext: vi.fn(),
+  readSessions: vi.fn(), inspectCurrentNode: vi.fn(),
 }));
 vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
-  createManagedNativeGraphApi: () => ({ api: { readGraph, readOperation, confirmChange, readChange, readCreateContext }, invalidate: vi.fn() }),
+  createManagedNativeGraphApi: () => ({
+    api: { readGraph, readOperation, confirmChange, readChange, readCreateContext, readSessions, inspectCurrentNode },
+    invalidate: vi.fn(),
+  }),
 }));
 vi.mock("./auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({ status: "authenticated", subject: "owner" }) }));
 vi.mock("./selectedWorld/SelectedWorldContext", async original => ({
   ...await original<typeof import("./selectedWorld/SelectedWorldContext")>(),
   useSelectedWorld: vi.fn(() => ({ kind: "managed", worldId: "world", name: "World", graphStatus: "active" })),
 }));
-vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
-  const [state, setState] = useState("loading");
-  useEffect(() => { void api.readInitialGraph().then(setState, () => setState("failed")); }, [api]);
-  return <div data-testid="graph-readonly" data-readonly={String(Boolean(readOnly))}>{state}</div>;
-} }));
+vi.mock("./ui/deferredComponent", async original => {
+  const real = await original<typeof import("./ui/deferredComponent")>();
+  return { deferredComponent: (...args: Parameters<typeof real.deferredComponent>) => {
+    if (args[1] === "Connections" || args[1] === "Sessions") return real.deferredComponent(...args);
+    return ({ api, readOnly }: { api: { readInitialGraph: () => Promise<string> }; readOnly?: boolean }) => {
+      const [state, setState] = useState("loading");
+      useEffect(() => { void api.readInitialGraph().then(setState, () => setState("failed")); }, [api]);
+      return <div data-testid="graph-readonly" data-readonly={String(Boolean(readOnly))}>{state}</div>;
+    };
+  } };
+});
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+const checkedScope = {
+  managed_world_id: "world", native_world_id: "native", binding_version: 1,
+  revision_id: "rev:one", scope_mode: "world", campaign_id: null,
+} as const;
+
+function directEntry(view: "connections" | "sessions") {
+  window.history.replaceState({}, "", "/graph?world=world&view=" + view);
+  readSessions.mockResolvedValue({
+    scope: checkedScope,
+    labels: new Map([["claim-one", "Indigo guards the bridge"], ["role-one", "Indigo"]]),
+    paths: {
+      claims: [{
+        id: "claim-one", kind: "event", standing: "observed", modality: "completed",
+        uncertainty: null, category: null, predicate: "guards", session: 1,
+        roles: [["role-one", "actor", 0]],
+      }],
+      groups: [], related: [], narrative: { sessions: [], unplaced: 1 },
+    },
+  });
+  return render(<WorldWorkspaceLayout route="graph" pageAdmitted>
+    <ManagedWorldGraph worldId="world" worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+  </WorldWorkspaceLayout>);
+}
+
+it("opens checked Connections from a single owner request and keeps evidence on the current pin", async () => {
+  const previousUrl = window.location.href;
+  const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value() { this.open = true; } });
+  inspectCurrentNode.mockResolvedValue({ scope: { ...checkedScope, revision_id: "rev:withdrawn" } });
+  try {
+    directEntry("connections");
+    const search = await screen.findByRole("searchbox", { name: "Find connections" });
+    expect(screen.getByText("1 of 1 statements")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("0 of 1 statements")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "Indigo" } });
+    expect(screen.getByText("1 of 1 statements")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Directory" }));
+    expect(screen.getByRole("button", { name: "Directory", pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Chronology" }));
+    expect(screen.getByRole("button", { name: "Chronology", pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Connections", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect claim ↗" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable for this version");
+    expect(inspectCurrentNode).toHaveBeenCalledWith("claim-one", expect.any(AbortSignal));
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(readGraph).not.toHaveBeenCalled();
+  } finally {
+    if (show) Object.defineProperty(HTMLDialogElement.prototype, "showModal", show);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    window.history.replaceState({}, "", previousUrl);
+  }
+});
+
+it("keeps direct Sessions on the owner read without loading the canvas", async () => {
+  const previousUrl = window.location.href;
+  try {
+    directEntry("sessions");
+    expect(await screen.findByRole("heading", { name: "Sessions · World" })).toBeInTheDocument();
+    await waitFor(() => expect(readSessions).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("searchbox", { name: "Find connections" })).not.toBeInTheDocument();
+    expect(readGraph).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, "", previousUrl);
+  }
+});
 
 it.each(["build", "plan", "play"] as const)("stays idle on %s entry until Graph opens", async route => {
   readGraph.mockResolvedValue("requested graph");
@@ -63,6 +140,28 @@ it("starts one read after Graph admission while its renderer is still loading", 
   await act(async () => { loadRenderer(); });
   expect(await screen.findByText("requested graph")).toBeInTheDocument();
   expect(readGraph).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  "world=world&view=connections&node=node-one",
+  "world=world&view=connections&edge=edge-one",
+  "world=another&view=connections",
+])("prefetches the canvas for a Connections URL that falls back to Graph (%s)", async (query) => {
+  const previousUrl = window.location.href;
+  window.history.replaceState({}, "", "/graph?" + query);
+  readGraph.mockResolvedValue("requested graph");
+  try {
+    const view = render(<WorldWorkspaceLayout route="graph" pageAdmitted><span>Opening Graph</span></WorldWorkspaceLayout>);
+    await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
+    view.rerender(<WorldWorkspaceLayout route="graph" pageAdmitted>
+      <ManagedWorldGraph worldId="world" worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+    </WorldWorkspaceLayout>);
+    expect(await screen.findByText("requested graph")).toBeInTheDocument();
+    expect(readGraph).toHaveBeenCalledTimes(1);
+    expect(readSessions).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, "", previousUrl);
+  }
 });
 
 it("leaves a provisioning World to the Graph initializer", () => {

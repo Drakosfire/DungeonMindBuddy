@@ -4,7 +4,7 @@ import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readFailure } from "./graphReadFailure";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
-import type { Paths } from "./graphPaths";
+import type { PathNames, Paths } from "./graphPaths";
 import "./GraphPaths.css";
 
 const reviewedVerb = {later_title:"later known as", member_of:"member of"} as const;
@@ -70,11 +70,11 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
       </div> :
       directory ? <WorldDirectory findScenes={label=>follow(null,true,label)} initial={focus} graph={graph} paths={reply.paths} follow={follow}/> :
       story && reply.paths.narrative ? <Story initialPlace={sceneLabel} changeFocus={select} scope={scope} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} /> :
-      <Browser select={select} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} />}
+      <ConnectionsBrowser select={select} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} />}
   </dialog>;
 }
 
-function Browser({graph, paths, initial:focus, inspect, select}: Pick<Props,"graph"|"initial"|"inspect"> & {paths: Paths; select(id:string|null):void}) {
+export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select}: Pick<Props,"initial"|"inspect"> & {graph:PathNames; paths:Paths; select(id:string|null):void}) {
   const [query, search] = useState("");
   const [session, setSession] = useState("");
   const [kind, filter] = useState("");
