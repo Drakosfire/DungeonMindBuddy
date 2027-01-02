@@ -54,6 +54,12 @@ def describe_make(action, *, wording=None):
     if "write_document" not in work.options:
         return action
     descriptions = {key: DESCRIPTIONS[key] for key in work.options}
+    if wording == "adventure_v3":
+        descriptions["write_document"] += (
+            " Also create a new playable Adventure with scene cards from a saved Build outline. "
+            "Keep the outline. This does not start play or prepare combat."
+        )
+        wording = "reply_scope_v2"
     if wording == "reply_scope_v2":
         descriptions["discuss"] = REPLY_DISCUSSION
     if wording in ("save_scope_v1", "reply_scope_v2") and "graph_add" in descriptions:

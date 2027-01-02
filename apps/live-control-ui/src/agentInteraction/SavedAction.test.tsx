@@ -50,15 +50,15 @@ it.each(["creation", "different turn"])("omits Show change for %s", kind=>{
   expect(screen.queryByRole("link",{name:"Show change ↗"})).toBeNull();
 });
 
-it("opens the saved Adventure card and keeps Undo in the conversation", async () => {
+it.each([true, false])("opens the saved Adventure card and keeps Undo (creation %s)", async (created) => {
   const turn = crypto.randomUUID();
   const documentLink = {turn_id:turn, document_id:crypto.randomUUID(), work_revision_id:crypto.randomUUID(),
-    title:"Crossing", plan_scene_id:"scene:harbor", change};
+    title:"Crossing", plan_scene_id:"scene:harbor", change:created ? {...change,before:null} : change};
   const row = {turn_id:turn,provenance:{capability_reply:true}};
   expect(api.isSavedDocument(documentLink,row)).toBe(true);
   for (const plan_scene_id of [null, "beat:harbor", "scene:a&run=b", ""])
     expect(api.isSavedDocument({...documentLink,plan_scene_id},row)).toBe(false);
-  expect(api.isSavedDocument({...documentLink,change:{...change,before:null}},row)).toBe(false);
+  expect(api.isSavedDocument(documentLink,{...row,turn_id:crypto.randomUUID()})).toBe(false);
   vi.spyOn(api,"undoSavedAction").mockRejectedValue(new Error("lost reply"));
   vi.spyOn(api,"readActiveConversationMessages").mockResolvedValue({
     world_id:"world", conversation_id:"chat", messages:[{...row,status:"completed",saved_document:{

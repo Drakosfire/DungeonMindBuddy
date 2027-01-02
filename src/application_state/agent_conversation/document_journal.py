@@ -16,7 +16,7 @@ from application_state.errors import ApplicationStateConflictError as Conflict
 
 from .action_change import InverseReceipt, SavedDocument, SavedDraftEdit, SavedPlayEdit, SavedCombatEdit, VerifiedChange
 from . import document_creation as creation
-from . import plan_document_edit, scene_document, draft_journal, field_journal
+from . import adventure_creation, plan_document_edit, scene_document, draft_journal, field_journal
 from .document_receipt import Change, PlanVersion, Version, prove_restored, verify_undo
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class Write:
     dispatch: "Dispatch"
     principal: object
     pointer_revision: int
-    target: "Version | PlanVersion | creation.NewPage | DraftVersion | FieldVersion | NoteVersion"
+    target: "Version | PlanVersion | adventure_creation.NewAdventure | creation.NewPage | DraftVersion | FieldVersion | NoteVersion"
     working_copy_revision: int | None
     markdown: str
     presentation: pages.PagePresentation | None
@@ -129,12 +129,29 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
             yield saved, undo, text
             continue
         model = scene_document.SceneChange if "plan_scene_id" in payload else Change
+        factory = creation
+        if "source" in payload and payload.get("before") is None:
+            model = adventure_creation.Created
+            factory = adventure_creation
         saved = model.model_validate(payload)
+        if isinstance(saved, adventure_creation.Created):
+            if (saved.source.world_id != world or saved.after.world_id != world or saved.turn_id != turn
+                    or saved.conversation_id != conversation or saved.actor_key != actor
+                    or saved.plan_scene_id != f"scene:{uuid5(turn, 'scene:0').hex}"):
+                raise Conflict("Adventure receipt does not match the original request")
         if (saved.before is None) != (capability == WRITE):
             raise Conflict("Document action differs from its receipt")
         if saved.before is None:
             prove_restored(saved, saved.after, [])
-            if saved.after.document_id != creation.document_id(turn):
+            if isinstance(saved, adventure_creation.Created):
+                saved.source.history(conn)
+                original, _ = saved.after.history(conn)
+                if adventure_creation.check_cards(turn, original.markdown) != saved.plan_scene_id:
+                    raise Conflict("Invalid Adventure link")
+                expected = adventure_creation.document_id(turn, saved.source)
+            else:
+                expected = creation.document_id(turn)
+            if saved.after.document_id != expected:
                 raise Conflict("Wrong first-save allocation")
         else:
             _require_edit(saved)
@@ -143,7 +160,11 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
             raise Conflict("Document receipt belongs to another instruction")
         undo = None
         if key is not None and saved.before is None:
-            undo = creation.Archive.model_validate(reversal)
+            undo = factory.Archive.model_validate(reversal)
+            if isinstance(saved, adventure_creation.Created):
+                undo.before.history(conn)
+                if undo.before != saved.after:
+                    raise Conflict("Changed Adventure cannot be archived")
             if (key != uuid5(turn, f"undo:{WRITE}") or undo.turn_id != turn
                     or not undo.before.equivalent(saved.after)
                     or undo.discarded_revision != undo.before.object_revision + 1):
@@ -162,10 +183,10 @@ def _records(conn, world, conversation, *, turns=None, document=None, include_dr
 
 
 def _inverse(undo):
-    key = WRITE if isinstance(undo, creation.Archive) else EDIT
+    key = WRITE if isinstance(undo, (creation.Archive, adventure_creation.Archive)) else EDIT
     return InverseReceipt(operation_id=uuid5(undo.turn_id, f"undo:{key}"),
                           receipt=(f"discarded:{undo.before.document_id}:{undo.discarded_revision}"
-                                   if isinstance(undo, creation.Archive) else str(undo.after.work_revision_id)))
+                                   if isinstance(undo, (creation.Archive, adventure_creation.Archive)) else str(undo.after.work_revision_id)))
 
 
 def read_receipts(conn, world, conversation, answers):
@@ -222,7 +243,7 @@ def commit(conn, turn, command, subject, reply):
         return commit_draft(conn, turn, command, actor, reply)
     if command.draft is not None:
         raise Conflict("Chat draft cannot edit a page")
-    creating = isinstance(target, creation.NewPage)
+    creating = isinstance(target, (creation.NewPage, adventure_creation.NewAdventure))
     from .document_question import verify_selection
     location = verify_selection(conn, turn, command, actor)
     pointer = get_world_state(conn, turn.world_id)
@@ -260,6 +281,11 @@ def commit(conn, turn, command, subject, reply):
         if command.working_copy_revision is not None or command.presentation is not None:
             raise Conflict("New document cannot carry an editor revision")
         _authorize(command.principal, turn.world_id, actor)
+        if isinstance(target, adventure_creation.NewAdventure):
+            saved = adventure_creation.create(conn, turn, actor, target, command.markdown)
+            _authorize(command.principal, turn.world_id, actor)
+            _store(conn, saved, turn.turn_id)
+            return _link(saved)
         after = creation.create(conn, target, turn.turn_id, command.markdown)
         _authorize(command.principal, turn.world_id, actor)
     else:
@@ -357,11 +383,14 @@ def undo(conn, world, turn, root, principal, key):
         inverse = plan_document_edit.reverse(conn, saved, chain)
         _store(conn, inverse, key)
         return _inverse(inverse)
-    current = Version.locked(conn, world, doc)
+    current = type(saved.after).locked(conn, world, doc)
     original = verify_undo(conn, saved, _intervening(conn, saved, current))
     _authorize(principal, world, saved.actor_key)
     if original is None:
-        archived = creation.archive(conn, turn, current)
+        factory = adventure_creation if isinstance(saved, adventure_creation.Created) else creation
+        if factory is adventure_creation and current != saved.after:
+            raise Conflict("Changed Adventure cannot be archived")
+        archived = factory.archive(conn, turn, current)
         _store(conn, archived, key)
         return _inverse(archived)
     revision, layout = original
