@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from gzip import compress
 from threading import Lock
 from hashlib import sha256
 from itertools import count
@@ -10,6 +11,8 @@ from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic_core import to_json
 
 from application_state.world_catalog.service import reuse_world_read_connection
@@ -252,28 +255,64 @@ def create_context(
     return _call(service.create_context, body, principal, service_guards_read=True)
 
 
+_GRAPH_VIEW_GZIP_MIN_BYTES = 16 * 1024
+_GRAPH_VIEW_ENCODING = re.compile(
+    r"(gzip|identity|\*)\s*(?:;\s*q\s*=\s*(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?",
+    re.IGNORECASE,
+)
+
+
+def _graph_view_response(result, request: Request) -> Response:
+    response = JSONResponse(
+        jsonable_encoder(result),
+        headers={"Cache-Control": "private, no-store", "Vary": "Accept-Encoding"},
+    )
+    weights: dict[str, float] = {}
+    for header in request.headers.getlist("accept-encoding"):
+        for value in header.split(","):
+            encoding = _GRAPH_VIEW_ENCODING.fullmatch(value.strip())
+            if encoding:
+                coding, qvalue = encoding.groups()
+                coding = coding.lower()
+                weights[coding] = min(weights.get(coding, 1.0), float(qvalue or "1"))
+    gzip_weight = weights.get("gzip", weights.get("*", 0.0))
+    identity_weight = weights.get("identity")
+    identity_refused = identity_weight == 0 or (
+        identity_weight is None and weights.get("*") == 0
+    )
+    if (
+        gzip_weight > 0
+        and (identity_weight is None or gzip_weight >= identity_weight)
+        and (len(response.body) >= _GRAPH_VIEW_GZIP_MIN_BYTES or identity_refused)
+    ):
+        response.body = compress(response.body, compresslevel=1, mtime=0)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(response.body))
+    return response
+
+
 @router.post("/paths")
 def graph_paths(
     body: NativeGraphPathsRequest,
     principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
-    response: Response,
+    request: Request,
 ):
     from ..services.native_graph_paths import read_paths
 
-    response.headers["Cache-Control"] = "private, no-store"
-    return _call(read_paths, body, principal, service_guards_read=True)
+    result = _call(read_paths, body, principal, service_guards_read=True)
+    return _graph_view_response(result, request)
 
 
 @router.post("/sessions")
 def graph_sessions(
     body: NativeGraphExplorerWorldRequest,
     principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
-    response: Response,
+    request: Request,
 ):
     from ..services.native_graph_paths import read_sessions
 
-    response.headers["Cache-Control"] = "private, no-store"
-    return _call(read_sessions, body, principal, service_guards_read=True)
+    result = _call(read_sessions, body, principal, service_guards_read=True)
+    return _graph_view_response(result, request)
 
 
 @router.post("/graph")
