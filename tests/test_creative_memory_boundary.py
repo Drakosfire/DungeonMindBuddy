@@ -86,7 +86,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
-                                  "optional_reclaim", "optional_revoked", "exclude", "other_scene"])
+                                  "optional_reclaim", "optional_revoked", "exclude", "other_scene",
+                                  "manual", "manual_undo", "manual_forget"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -261,4 +262,26 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case == "unrelated":
         question = "Create a desert encounter."
     expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
+    if case.startswith("manual"):
+        import psycopg
+        from application_state.agent_conversation.creative_capture import authorized_pair
+        from application_state.agent_conversation.creative_decisions import Choice, Decision
+        from application_state.agent_conversation.creative_management import Edit, apply
+        from application_state.agent_conversation.native_statement_input import digest
+        with psycopg.connect(application_state_dsn) as conn:
+            raw, = conn.execute("SELECT payload::text FROM agent.creative_revision WHERE NOT superseded").fetchone()
+            original_decision = Decision.model_validate_json(raw)
+            def update(previous, op, replacement=None):
+                return apply(conn, previous.sources[0].scope, previous.sources[1].turn,
+                             lambda owner, turn: authorized_pair(conn, owner, turn),
+                             Edit(expected=digest(previous), operation=op, replacement=replacement))
+            changed = dict(revised, adopted="bright mirror")
+            edited = update(original_decision, "correct", Choice.model_validate_json(json.dumps(changed)))
+            expected = changed
+            if case == "manual_undo":
+                update(edited, "undo")
+                expected = revised
+            elif case == "manual_forget":
+                update(edited, "forget")
+                expected = None
     send(question, "A crowd gathers.", fresh=True, expected=exclusion if case == "exclude" else expected)

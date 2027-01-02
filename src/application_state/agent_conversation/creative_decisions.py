@@ -93,13 +93,14 @@ class Revision(_Record):
 
 
 class Decision(_Record):
+    edit_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     version: Literal["creative_decision_v1"] = "creative_decision_v1"
     sources: tuple[Source, ...] = Field(min_length=2)
     choice: Choice | Exclusion | None
 
     @model_validator(mode="after")
     def lineage(self):
-        if len(self.sources) == 2 and not isinstance(self.choice, Choice):
+        if self.edit_id is None and len(self.sources) == 2 and not isinstance(self.choice, Choice):
             raise ValueError("An adoption needs a choice")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):

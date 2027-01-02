@@ -275,3 +275,57 @@ def test_library_rechecks_earlier_heads(application_state_dsn):
         assert [e.choice for e in entries(conn, GM, revoke_during_read)] == [
             older.choice
         ]
+
+
+def test_private_gm_edits(application_state_dsn):
+    from application_state.agent_conversation.creative_management import Edit, apply
+    from application_state.agent_conversation.creative_decisions import Exclusion
+
+    dsn = application_state_dsn
+    service = AgentConversationService()
+    chat = new(service)
+    offer = send(dsn, service, chat, "Festival?", "Kite or lantern")
+    gm = send(dsn, service, chat, "Kite", "Agreed")
+    choice = Choice(adopted="kite", rejected=(), unresolved=())
+    original = adopt((offer,), gm, Adoption(offer_exchange=0, choice=choice))
+    with psycopg.connect(dsn) as conn:
+        store.save(conn, GM, original, allow)
+
+    def edit(previous, op, replacement=None, scope=GM, authorize=allow):
+        with psycopg.connect(dsn) as conn:
+            return apply(
+                conn,
+                scope,
+                gm.turn,
+                authorize,
+                Edit(expected=digest(previous), operation=op, replacement=replacement),
+            )
+
+    with pytest.raises(ValueError, match="No GM edit"):
+        edit(original, "undo")
+    first = edit(
+        original, "correct", Choice(adopted="red kite", rejected=(), unresolved=())
+    )
+    last = edit(first, "supersede", Exclusion(scene="harbor festival", avoid="kites"))
+    with psycopg.connect(dsn) as conn:
+        [entry] = entries(conn, GM, allow)
+        assert entry.choice == last.choice and entry.can_undo
+    with pytest.raises(ValueError, match="stale"):
+        edit(last, "undo", authorize=lambda *_: None)
+    with pytest.raises(ValueError, match="stale"):
+        edit(last, "forget", scope=GM.model_copy(update={"actor": "b" * 64}))
+    restored = edit(last, "undo")
+    assert restored.choice == first.choice and digest(restored) != digest(first)
+    with pytest.raises(ValueError, match="stale"):
+        edit(first, "forget")
+    reset = edit(restored, "undo")
+    assert reset.choice == choice
+    with psycopg.connect(dsn) as conn:
+        [entry] = entries(conn, GM, allow)
+        assert not entry.can_undo
+    forgotten = edit(reset, "forget")
+    with pytest.raises(ValueError, match="stale"):
+        edit(forgotten, "undo")
+    with psycopg.connect(dsn) as conn:
+        assert not entries(conn, GM, allow)
+        assert store.current(conn, GM, gm.turn, allow) is None

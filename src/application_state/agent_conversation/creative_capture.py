@@ -147,7 +147,8 @@ def _record(conn, turn, scope, proof):
         return
     adoption_id = lineages[0][0]
     head = store.current(conn, scope, adoption_id, authorize)
-    if head is None or offer not in head.sources:
+    # The chat-only writer never saw subsequent direct GM edits.
+    if head is None or head.edit_id is not None or offer not in head.sources:
         return
     visible = {s.turn for s in offers}
     if any(s.turn not in visible for s in head.sources):
