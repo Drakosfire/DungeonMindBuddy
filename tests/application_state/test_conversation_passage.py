@@ -3564,7 +3564,8 @@ def test_adventure_after_declined_outline_edit(chat, source):
 
 
 @pytest.mark.parametrize("mode", ["outline", "ordinary_edit", "suggestion", "preview", "other_action",
-                                  "incomplete", "proposal", "saved"])
+                                  "incomplete", "proposal", "saved", "cited", "partial", "missing",
+                                  "wrong_claim", "pending", "cited_edit", "unverified", "other_effect"])
 def test_outline_after_grounded_build_discussion(monkeypatch, mode):
     from types import SimpleNamespace
     from application_state.agent_conversation import document_destination, repository, saved_outcome, types
@@ -3586,6 +3587,26 @@ def test_outline_after_grounded_build_discussion(monkeypatch, mode):
     if mode in ("preview", "saved"):
         result["accent_preview" if mode == "preview" else "saved_document"] = {"id": "other"}
     monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: result)
-    pins = document_destination._discussion(None, WORLD, uuid4(), "discussion",
-        [{"kind": "proposal" if mode == "proposal" else "discussion"}], outline=mode != "ordinary_edit")
-    assert pins == ([] if mode == "outline" else None)
+    segments = [{"kind": "proposal" if mode == "proposal" else "discussion"}]
+    context = "discussion"
+    if mode in {"cited", "partial", "missing", "wrong_claim", "pending", "cited_edit", "unverified", "other_effect"}:
+        context = "source_grounded_partial" if mode == "partial" else "source_grounded"
+        segments = [{"kind": "source_passage_claim"}, {"kind": "proposal"}]
+        if mode == "partial":
+            segments.append({"kind": "limitation"})
+        result["build_chat_only"] = mode != "unverified"
+        result["citation_preview"] = {"status": "ready", "native_body_citations": [
+            {"segment_index": 0, "source_name": "Orchard"}]}
+        if mode != "missing":
+            result["attachments"].append({"kind": "citation", "family": "native_body_excerpt",
+                                          "citation_index": 0, "segment_index": int(mode == "wrong_claim")})
+        if mode == "pending":
+            result["attachments"].append({"kind": "action"})
+        if mode == "other_effect":
+            result["saved_document"] = {"id": "other"}
+    pins = document_destination._discussion(None, WORLD, uuid4(), context, segments,
+                                            outline=mode not in {"ordinary_edit", "cited_edit"})
+    if mode in {"cited", "partial"}:
+        assert pins.sources == {"orchard"}
+    else:
+        assert pins == ([] if mode == "outline" else None)
