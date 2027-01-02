@@ -208,3 +208,23 @@ it('allows the exact hosted draft reply only by same-origin POST', async () => {
   await expect(live.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin HTTPS route/);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('limits hosted GM edits to the exact owner routes and typed changes',async()=>{
+ vi.stubGlobal('window',{location:{href:'https://buddy.example/build'},dispatchEvent:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
+ const {live,library}=await modules();
+ live.setNativeGraphAccessToken('synthetic-local-token');
+ const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json({choices:[]}));
+ const path='/api/live/agent/worlds/world-one/conversations/creative-decisions';
+ await library.creativeChoices('world-one',new AbortController().signal);
+ const change={operation:'correct',expected:'f'.repeat(64),replacement:{adopted:'Bells',rejected:[],unresolved:[]}};
+ const post=(url:string,body:object)=>live.authenticatedApiFetch(url,{method:'POST',body:JSON.stringify(body)});
+ await post(path+'/'+id,change);
+ for(const bad of [path+'/AAAAAAAA-AAAA-4AAA-AAAA-AAAAAAAAAAAA',path+'%2F'+id,path.replace('creative','%63reative')+'/'+id]){
+  await expect(post(bad,change)).rejects.toThrow(/exact same-origin HTTPS route/);
+ }
+ await expect(post(path,change)).rejects.toThrow(/exact same-origin HTTPS route/);
+ await expect(post(path+'/'+id+'?actor=x',change)).rejects.toThrow(/exact same-origin HTTPS route/);
+ await expect(post(path+'/'+id,{...change,actor:'x'})).rejects.toThrow(/exact same-origin HTTPS route/);
+ expect(fetch).toHaveBeenCalledTimes(2);
+ fetch.mock.calls.forEach(call=>expect(new Headers(call[1]?.headers).has('Authorization')).toBe(false));
+});

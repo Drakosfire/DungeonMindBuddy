@@ -1,0 +1,35 @@
+.gm-choices {
+  height: calc(100% - 4.5rem);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 0 max(var(--ui-space-4), (100% - 46rem) / 2) var(--ui-space-6);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.gm-choices article { border-top: 1px solid var(--ui-border-subtle); padding: var(--ui-space-4) 0; }
+.gm-choices :is(h3,p) { margin: var(--ui-space-2) 0; white-space: pre-wrap; }
+.gm-choices :is(h3,strong) { font-size: 1rem; }
+.gm-choices strong { margin-inline-end: var(--ui-space-2); }
+.gm-choices :is(small,summary,article strong) { color: var(--ui-text-secondary); }
+.gm-choices :is(summary,button) { min-height: 2.5rem; }
+.gm-choices summary { line-height: 2.5rem; }
+.gm-choices :is(form,label,fieldset) { display: grid; min-width: 0; gap: var(--ui-space-2); margin: 0; }
+.gm-choices fieldset { border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm); }
+.gm-choices fieldset > button { justify-self: start; }
+.gm-choices :is(textarea,select) {
+  width: 100%; min-width: 0; box-sizing: border-box; font: inherit; color: inherit;
+  background: var(--ui-background-app); padding: var(--ui-space-2); resize: vertical;
+  border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-sm);
+}
+.gm-choices textarea:focus-visible { outline: 2px solid var(--ui-accent-action); }
+.gm-actions,.gm-lines { display: flex; gap: var(--ui-space-2); align-items: center; }
+.gm-actions { flex-wrap: wrap; }
+.gm-choices details[open] { margin-bottom: var(--ui-space-3); }
+.conversation-library .gm-switch { margin-inline-start: auto; margin-inline-end: var(--ui-space-2); min-height: 2.5rem; }
+@media (max-width: 30rem) {
+  .conversation-library__shell-header h2 { font-size: 1rem; }
+  .conversation-library .gm-switch { padding-inline: var(--ui-space-2); font-size: .875rem; }
+}
+.conversation-library .gm-choices article h3 { color: var(--ui-text-primary); font-size: 1.125rem; }
+.gm-choices > p:first-child { margin-block: var(--ui-space-4); color: var(--ui-text-secondary); }
+.conversation-library__transcript article[data-choice-origin] { border-inline-start: 3px solid var(--ui-accent-action); padding-inline-start: var(--ui-space-3); }

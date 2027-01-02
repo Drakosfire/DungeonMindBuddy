@@ -5,7 +5,7 @@ import {ConversationLibrary} from './ConversationLibrary';
 import {LiveApiError} from '../api/liveApi';
 import * as api from '../api/conversationLibraryApi';
 import {runBulkConversationLifecycle,type BulkConversationPlan} from './conversationBulkLifecycle';
-vi.mock('../api/conversationLibraryApi',()=>({listConversations:vi.fn(),readConversationName:vi.fn(),readConversationTurns:vi.fn(),readConversationMessages:vi.fn(),renameConversation:vi.fn()}));
+vi.mock('../api/conversationLibraryApi',()=>({creativeChoices:vi.fn(),listConversations:vi.fn(),readConversationName:vi.fn(),readConversationTurns:vi.fn(),readConversationMessages:vi.fn(),renameConversation:vi.fn()}));
 vi.mock('../planSurface/components/BuddyContextTraceLoader',()=>({BuddyContextTraceLoader:()=> <p>Explicit trace</p>}));
 const current='11111111-1111-4111-8111-111111111111',old='22222222-2222-4222-8222-222222222222';
 const meta=(id=current,world='world-one')=>({conversation_id:id,world_id:world,title:id===current?'Current piece':'Archived piece',name_revision:0,status:id===current?'active' as const:'archived' as const,turn_count:1,created_at:'2026-10-24T12:00:00Z',updated_at:'2026-10-24T12:00:00Z'});
@@ -546,4 +546,62 @@ it("keeps reply qualifications in the saved preview and full details",async()=>{
  fireEvent.click(screen.getByRole("button",{name:"Load saved details"}));
  await screen.findByText("Full saved details");
  check();
+});
+
+const prep:api.CreativeEntry={
+ adoption_id:old,revision_sha256:'a'.repeat(64),adopted_at:meta().created_at,revised_at:meta().updated_at,can_undo:false,
+ origins:[{conversation:current,turn:'33333333-3333-4333-8333-333333333333',sequence:1},{conversation:current,turn:old,sequence:2}],
+ choice:{adopted:'Glass bells',rejected:['Drums'],unresolved:['Who rings them?']},
+};
+it('loads private choices on demand, edits the displayed revision and returns to its origin',async()=>{
+ const load=vi.mocked(api.creativeChoices).mockResolvedValueOnce([prep]).mockResolvedValueOnce([
+   {...prep,choice:{...prep.choice,adopted:'Silver bells'},can_undo:true},
+ ]);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ expect(load).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'GM choices'}));
+ await screen.findByText('Glass bells');
+ fireEvent.click(screen.getByRole('button',{name:'Edit'}));
+ fireEvent.change(screen.getByLabelText('Use in prep'),{target:{value:'Silver bells'}});
+ fireEvent.click(screen.getByRole('button',{name:'Save choice'}));
+ await screen.findByText('Silver bells');
+ expect(load).toHaveBeenLastCalledWith('world-one',expect.anything(),{entry:prep,operation:'correct',
+   replacement:{adopted:'Silver bells',rejected:['Drums'],unresolved:['Who rings them?']}});
+ fireEvent.click(screen.getByText('Source messages'));
+ fireEvent.click(screen.getByText('Offer · Message 1'));
+ await screen.findByText('Current question');
+ expect(screen.queryByText('Silver bells')).toBeNull();
+ expect(document.activeElement).toHaveAttribute('data-choice-origin');
+});
+it('keeps failed private changes out of other Worlds and never retries an uncertain write',async()=>{
+ const load=vi.mocked(api.creativeChoices).mockResolvedValueOnce([prep]).mockRejectedValueOnce(new Error('secret'));
+ const {rerender}=render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'GM choices'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Forget'}));
+ expect(load).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole('button',{name:'Forget choice'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Reload');
+ expect(screen.queryByText('secret')).toBeNull();
+ expect(screen.queryByText('Glass bells')).toBeNull();
+ rerender(<ConversationLibrary worldId="world-two" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ expect(load).toHaveBeenCalledTimes(2);
+});
+it('keeps the chosen source focused when the initial library list arrives late',async()=>{
+ let release!:()=>void;
+ const ready=new Promise<void>(resolve=>{release=resolve;});
+ vi.mocked(api.listConversations).mockImplementationOnce(async(world,status)=>{
+  await ready;
+  return {schema:'dmb_conversation_library_v1',world_id:world,status,items:[meta(current),meta(old)],next_before:null};
+ });
+ vi.mocked(api.creativeChoices).mockResolvedValueOnce([{...prep,origins:prep.origins.map(o=>({...o,conversation:old}))}]);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'GM choices'}));
+ fireEvent.click(await screen.findByText('Source messages'));
+ fireEvent.click(screen.getByText('Offer · Message 1'));
+ await screen.findByText('Archived question');
+ await act(async()=>{release();await ready;});
+ expect(screen.queryByText('Current question')).toBeNull();
+ expect(document.activeElement).toHaveTextContent('Archived question');
 });
