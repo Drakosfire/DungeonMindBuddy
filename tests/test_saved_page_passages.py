@@ -1049,8 +1049,13 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
 def test_connections_release_during_source_publication(
     tmp_path, monkeypatch, application_state_dsn, record_core_dsn, during_fact_read, unrelated,
 ):
+    from unittest.mock import Mock
+
     from application_state.unit_of_work import unit_of_work
-    from apps.live_control_server.models.native_graph_explorer import NativeGraphPathsRequest
+    from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+    from apps.live_control_server.models.native_graph_explorer import (
+        NativeGraphExplorerWorldRequest, NativeGraphPathsRequest,
+    )
     from apps.live_control_server.services import native_graph_paths as paths
     from apps.live_control_server.services.page_search_backfill import reconcile_page_search
     from apps.live_control_server.services.world_container_registry import create_world_container
@@ -1118,6 +1123,29 @@ def test_connections_release_during_source_publication(
     latest = paths.admission.record_name_scope(bound, principal).head
     assert latest.source_epoch > pinned.source_epoch
     assert (latest.revision_id == pinned.revision_id) is unrelated
+
+    if unrelated:
+        read = Mock(wraps=paths.read_visible_record_facts)
+        monkeypatch.setattr(paths, "read_visible_record_facts", read)
+        assert paths.read_paths(request, principal) == control
+        sessions = paths.read_sessions(NativeGraphExplorerWorldRequest(managed_world_id=selected.world_id), principal)
+        assert {key: value for key, value in sessions.items() if key not in {"schema", "labels"}} == {
+            key: value for key, value in control.items() if key != "schema"
+        }
+        read.assert_not_called()
+
+    if unrelated and during_fact_read:
+        current = prepare_native_source_context(managed_world_id=selected.world_id, principal=principal)
+        item, = paths.list_admitted_native_text_sources(current.access).sources
+        repository = PostgresNativeSourceEvidenceRepository(PostgresDatabase(record_core_dsn))
+        repository.withdraw_native_source(
+            space_id=latest.space_id, source_artifact_id=item.source_artifact.source_artifact_id,
+            source_revision_id=item.source_revision.source_revision_id,
+        )
+        withdrawn = paths.admission.record_name_scope(bound, principal).head
+        assert withdrawn.revision_id == latest.revision_id and withdrawn.source_epoch > latest.source_epoch
+        assert paths.read_paths(request, principal) == control
+        read.assert_called_once()
 
 
 def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
