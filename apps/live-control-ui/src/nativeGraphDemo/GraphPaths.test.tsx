@@ -260,3 +260,24 @@ it("prioritizes exact directory labels and links grouped references to event app
   fireEvent.click(screen.getByText("All names"));
   expect(screen.getAllByRole("article")).toHaveLength(3);
 });
+
+it("replays edits on restored evidence using only current IDs and holds changed or ambiguous evidence",async()=>{
+  const {protect,replay}=await import("./storyEdits");
+  const a={id:"a",editKey:"one",members:["a","b"],actions:["b"],highlights:["a"],activity:"combat",activities:[],reason:"automatic"};
+  const b={...a,id:"c",editKey:"two",members:["c"],actions:[],highlights:[]};
+  const history=protect([a,b],[
+    {kind:"split",id:"a",before:"b"},
+    {kind:"label",id:"a/R/1",title:"Escape",activity:"travel"},
+    {kind:"join",id:"a/R/1",next:"c"},
+  ]);
+  const x={...a,id:"x",members:["x","y"],actions:["y"],highlights:["x"]};
+  const z={...b,id:"z",members:["z"]};
+  const result=replay([x,z],history);
+  expect(result.held).toBe(0);
+  expect(result.sections.map(s=>s.members)).toEqual([["x"],["y","z"]]);
+  expect(result.sections[1]).toMatchObject({title:"Escape",actions:["y"]});
+  expect(replay([a,x,z],history).held).toBe(3);
+  expect(replay([{...a,editKey:"changed"},b],history).held).toBe(3);
+  expect(replay([x,{...z,editKey:"changed"}],history).held).toBe(1);
+  expect(protect([x,z],[{kind:"split",id:"a",before:"b"}])[0].anchor).toBeUndefined();
+});
