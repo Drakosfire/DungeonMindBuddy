@@ -368,10 +368,13 @@ def resolve_undo(conn, turn, actor, observed, *, target, title):
 def _check_discussion(exchanges, titles, document_id, sources=None):
     # Match the complete catalog together so a shorter nested title does
     # not count as a switch. Separate mentions and duplicate titles still do.
+    from collections import Counter
+
+    counts = Counter(title.strip().casefold() for title in titles.values() if title) if sources else {}
     for index, (user, reply) in enumerate(reversed(exchanges)):
         # Only the assistant can refer to a cited source without switching
         # targets. Keep the full unaltered history for the writer binding.
-        cited = (sources or {}).get(index, ())
+        cited = {name for name in (sources or {}).get(index, ()) if counts.get(name) == 1}
         other = mentioned_pages(reply, titles) - {document_id}
         if (mentioned_pages(user, titles) - {document_id}
                 or any(titles[key].casefold() not in cited for key in other)):

@@ -37,3 +37,9 @@ def test_only_cited_assistant_title_in_same_reply_is_evidence(user, reply, offse
             _check_discussion(exchanges, titles, 1, sources)
     else:
         _check_discussion(exchanges, titles, 1, sources)
+
+
+def test_cited_name_cannot_disambiguate_duplicate_documents():
+    titles = {1: "Shift", 2: "Orchard", 3: "ORCHARD"}
+    with pytest.raises(ApplicationStateConflictError, match="Competing document"):
+        _check_discussion([("Any lore?", "The Orchard supplies fruit.")], titles, 1, {0: {"orchard"}})
