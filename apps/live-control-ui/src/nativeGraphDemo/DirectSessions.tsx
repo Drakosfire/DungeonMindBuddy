@@ -1,6 +1,7 @@
 import {readFailure} from "./graphReadFailure";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {sameInspectionPin,type NativeGraphEntity} from "../api/nativeGraphInspection";
+import {interceptPrimaryNavigationClick} from "../chrome/appNavigation";
 import {GraphNodeViewer} from "../graphLens/GraphNodeViewer";
 import {NodeDossier} from "../graphLens/NodeDossier";
 import {buildNodeExplorer} from "../graphLens/nodeExplorerModel";
@@ -55,7 +56,7 @@ function DirectPaths({api,world,title,scope,connections}:Props & {connections:bo
   },[api,attempt,connections]);
   const graph=useMemo(()=>({nodes:Array.from(data?.labels??[],([id,name])=>({id,name}))}),[data]);
   return <main className="buddy-paths direct-sessions">
-    <header><h2>{viewName} · {title}</h2><a href={"/graph?world="+encodeURIComponent(world)}>Open graph</a></header>
+    <header><h2>{viewName} · {title}</h2><a href={"/graph?world="+encodeURIComponent(world)} onClick={interceptPrimaryNavigationClick}>Open graph</a></header>
     {data===undefined?<p role="status">Loading {viewName.toLowerCase()}…</p>:!data?<div role="alert">
       {reply?.failure==="access" ? "Check your sign-in and access to this World." :
         reply?.failure==="interrupted" ? <>

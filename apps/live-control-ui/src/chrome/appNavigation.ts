@@ -117,6 +117,12 @@ export function shouldInterceptPrimaryNavigationClick(
   return isPrimaryAppHref(href);
 }
 
+export function directOwnerGraphView(params: URLSearchParams, worldId?: string | null) {
+  const view = params.get("view");
+  if (!worldId || params.get("world") !== worldId || params.get("node") || params.get("edge")) return null;
+  return view === "sessions" || view === "connections" ? view : null;
+}
+
 export function primaryAppNavigationTarget(href: string, options?: { allowBuildTargetChange: boolean }): string | null {
   const url = resolveSameOriginUrl(href);
   if (!url) return null;
@@ -126,10 +132,13 @@ export function primaryAppNavigationTarget(href: string, options?: { allowBuildT
     const current = new URLSearchParams(window.location.search);
     const currentWorld = current.get("world");
     const nextWorld = url.searchParams.get("world");
-    const changesGraphTarget = pathname === "/graph" && ["node", "edge"].some(key => {
-      const target = url.searchParams.get(key);
-      return target !== null && target !== current.get(key);
-    });
+    const changesGraphTarget = pathname === "/graph" && (
+      directOwnerGraphView(current, currentWorld) !== directOwnerGraphView(url.searchParams, nextWorld)
+      || ["node", "edge"].some(key => {
+        const target = url.searchParams.get(key);
+        return target !== null && target !== current.get(key);
+      })
+    );
     const changesBuildTarget = pathname === "/build" && (options?.allowBuildTargetChange
       || (url.searchParams.has("draft") && url.searchParams.has("revision")));
     if (currentWorld === nextWorld && pathname !== "/statblock" && pathname !== "/adventure" && !changesBuildTarget && !changesGraphTarget) return null;
