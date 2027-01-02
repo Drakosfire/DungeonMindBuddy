@@ -570,7 +570,7 @@ class TurnContextTraceStore:
         return matches[0]
 
     def list_attempts(
-        self, *, world_id: str, turn_id: UUID, include_exchange: bool = False,
+        self, *, world_id: str, turn_id: UUID, include_exchange: bool = False, trace_owner=None,
     ) -> list[TurnContextTraceV1]:
         from application_state.agent_conversation.service import _ready_dsn
 
@@ -594,6 +594,13 @@ class TurnContextTraceStore:
                     (turn_id,),
                 ).fetchall()
             active, conversation, active_receipt, attempt, status, user, assistant, opening = turn
+            if trace_owner is not None:
+                from .creative_recall import check_trace_access
+
+                check_trace_access(
+                    conn, world_id, turn_id, conversation,
+                    (active, opening["execution"] if opening else None), trace_owner,
+                )
             # Read the same verified journal as history. Never persist a receipt in the
             # captured payload or attach a later successful save to an earlier attempt.
             document = None

@@ -2368,6 +2368,12 @@ def get_world_historical_rules_passage(world_id: str, turn_id: str, support_id: 
     return response
 
 
+def _trace_owner(request, world):
+    from .conversation_library import _creative_owner
+
+    return lambda: _creative_owner(request, world)
+
+
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/context-trace", response_model=AgentTurnContextTraceResponseV1)
 def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request) -> AgentTurnContextTraceResponseV1:
     """Explicit authenticated read; normal history never includes passage bytes."""
@@ -2385,6 +2391,7 @@ def get_world_turn_context_trace(world_id: str, turn_id: UUID, request: Request)
     try:
         with measure("context_trace_snapshot"):
             attempts = _conversation_service(request).list_context_trace_attempts(
+                trace_owner=_trace_owner(request, world_id),
                 world_id=verified_world_id, turn_id=turn_id, include_exchange=True,
             )
         with measure("context_trace_response"):
@@ -2496,7 +2503,9 @@ def get_world_turn_prompt(world_id: str, turn_id: UUID, trace_id: UUID, provider
     if request.query_params:
         raise HTTPException(status_code=422, detail="prompt read does not accept query selectors")
     try:
-        attempts = _conversation_service(request).list_context_trace_attempts(world_id=verified, turn_id=turn_id)
+        attempts = _conversation_service(request).list_context_trace_attempts(
+            trace_owner=_trace_owner(request, world_id), world_id=verified, turn_id=turn_id,
+        )
         matches = [(trace, item) for trace in attempts if trace.trace_id == trace_id
             and trace.world_id == verified and trace.turn_id == turn_id
             for item in trace.observations if isinstance(item, TracePromptReference)
@@ -2544,6 +2553,7 @@ def get_world_turn_prompts(
         raise HTTPException(status_code=422, detail="prompt read does not accept query selectors")
     try:
         attempts = _conversation_service(request).list_context_trace_attempts(
+            trace_owner=_trace_owner(request, world_id),
             world_id=verified, turn_id=turn_id,
         )
     except ApplicationStateError as exc:

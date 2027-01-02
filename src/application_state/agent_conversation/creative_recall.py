@@ -152,3 +152,38 @@ def verify(conn, turn, pin):
         raise ApplicationStateConflictError(
             "Creative decision changed before authorization"
         )
+
+
+def check_trace_access(conn, world, turn_id, conversation, executions, resolve_owner):
+    """Check the actual historical receipt, never rerun topic matching."""
+    from application_state.errors import ApplicationStateNotFoundError
+    from . import creative_store
+    from .creative_capture import authorized_pair
+
+    pins = [
+        RecallPin.model_validate_json(json.dumps(event["creative_recall"]))
+        for execution in executions if isinstance(execution, dict)
+        for event in execution.get("events", [])
+        if event.get("creative_recall") is not None
+    ]
+    if not pins:
+        return
+    owner = resolve_owner()
+    denied = ApplicationStateNotFoundError("Trace unavailable")
+    if owner.world != world or not conn.execute(
+        """SELECT 1 FROM agent.creative_origin
+           WHERE world_id=%s AND turn_id=%s AND conversation_id=%s AND scope_sha256=%s""",
+        (world, turn_id, conversation, digest(owner)),
+    ).fetchone():
+        raise denied
+    for pin in pins:
+        decision = creative_store.current(
+            conn, owner, pin.adoption_id, lambda scope, turn: authorized_pair(conn, scope, turn)
+        )
+        if decision is None or digest(decision) != pin.decision_sha256:
+            raise denied
+        reference = writer_reference(
+            decision, selected=pin.decision_sha256, scope=owner, authorized_sources=decision.sources,
+        )
+        if reference is None or digest(reference) != pin.reference_sha256:
+            raise denied

@@ -217,6 +217,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         with pytest.raises(ApplicationStateConflictError):
                             creative_recall.verify(conn, rows[-1], pin.model_copy(
                                 update={"reference_sha256": "0"*64}))
+                if case == "http":
+                    _private_trace_reads(app, patch, api, user, rows[-1].turn_id, url, latest)
                 if expected is None:
                     assert "lantern" not in str(payload)
             return current
@@ -337,3 +339,39 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             # owns the head even when Undo restored the original wording.
             send("Drop that.", "Understood.", change=("withdraw", None), reference=1)
     send(question, "A crowd gathers.", fresh=True, expected=exclusion if case == "exclude" else expected)
+
+
+
+def _private_trace_reads(app, patch, api, user, turn_id, url, latest):
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import agent
+
+    app.include_router(agent.router, prefix="/api/live")
+    patch.setattr(agent, "enforce_native_graph_gm", lambda _: user)
+    patch.setattr(api, "enforce_native_graph_gm", lambda _: user)
+    path = f"/api/live/agent/worlds/managed/conversation/turns/{turn_id}/context-trace"
+    with TestClient(app) as reader:
+        result = reader.get(path)
+        assert result.status_code == 200, result.text[:200]
+        attempt = result.json()["attempts"][0]
+        trace = attempt["trace_id"]
+        provider = [item["provider_attempt_id"] for item in attempt["observations"]
+                    if item["kind"] == "prompt_reference"][-1]
+
+        def reads():
+            return [
+                reader.get(path), reader.get(f"{path}/{trace}/export"),
+                reader.get(f"{path}/{trace}/prompt/{provider}"),
+                reader.post(path + "/prompts", json={"prompts": [
+                    dict(trace_id=trace, provider_attempt_id=provider)]}),
+            ]
+
+        results = reads()
+        assert [r.status_code for r in results] == [200] * 4
+        assert all("silver mirror" in r.text for r in results[1:])
+        user.subject = "other"
+        assert [r.status_code for r in reads()] == [404] * 4
+        user.subject = "test"
+        forgotten = reader.post(url, json=dict(operation="forget", expected=latest["revision_sha256"]))
+        assert forgotten.status_code == 200
+        assert [r.status_code for r in reads()] == [404] * 4

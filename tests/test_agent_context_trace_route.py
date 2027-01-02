@@ -48,7 +48,10 @@ def test_historical_turn_without_trace_returns_explicit_empty_attempts(trace_api
     response = asyncio.run(trace_api.get())
     assert response.status_code == 200
     assert response.json()["attempts"] == []
-    assert trace_api.calls == [{"world_id": trace_api.world, "turn_id": trace_api.turn_id}]
+    [binding] = trace_api.calls
+    assert callable(binding["trace_owner"])
+    assert binding == {"world_id": trace_api.world, "turn_id": trace_api.turn_id,
+                       "include_exchange": True, "trace_owner": binding["trace_owner"]}
 
 
 def test_opt_in_trace_read_returns_exact_captured_passage(trace_api):
