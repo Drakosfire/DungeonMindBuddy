@@ -860,10 +860,10 @@ class PlanJevWriter:
             from .world_experiment import writer_prompt
             prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
             if self.creative_recall is not None:
-                from application_state.agent_conversation.creative_recall import GUIDANCE as recall_guidance
+                from application_state.agent_conversation.creative_recall import guidance as recall_guidance
                 from application_state.agent_conversation.response_prompt import ResponsePrompt, ResponsePromptComponent
                 prompt = ResponsePrompt((*prompt.components, ResponsePromptComponent(
-                    "creative_reference", "1", recall_guidance)))
+                    "creative_reference", *recall_guidance(self.provider_work["creative_reference"]))))
             # A first answer can choose a source instead of writing prose.
             # Only a writer with no remaining tool choice may see the preference.
             if receipt.work_context.surface_id == "world" and not self._first_offer:
