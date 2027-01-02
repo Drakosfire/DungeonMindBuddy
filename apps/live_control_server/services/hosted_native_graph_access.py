@@ -746,6 +746,21 @@ async def resolve_hosted_build_page(request: Request) -> str:
     return world_id
 
 
+async def resolve_hosted_plan_editor_save(request: Request) -> str:
+    from apps.live_control_server.services.tiptap_markdown_write import PlanEditorSaveRequest
+
+    if request.query_params:
+        raise _denied()
+    write = PlanEditorSaveRequest.model_validate(await request.json())
+    world_id = await _owned_build_page(
+        _hosted_subject(request), write.document_id, allow_plan_snapshot=True,
+        plan_write_world=write.world_id, plan_only=True,
+    )
+    request.state.hosted_plan_context_world = world_id
+    request.state.hosted_build_page_world = world_id
+    return world_id
+
+
 async def resolve_hosted_authored_page_save(request: Request) -> str:
     from apps.live_control_server.services.tiptap_markdown_write import AuthoredPageSaveRequest
 

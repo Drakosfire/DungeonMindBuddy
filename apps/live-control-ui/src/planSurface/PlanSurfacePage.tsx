@@ -74,6 +74,7 @@ import {
   listWorldOwnedPlans,
   getAdventureResumeId,
   prepareTiptapMarkdownWrite,
+  savePlanEditor,
 } from "../api/liveApi";
 import type { WorldOwnedCommittedRevisionV2, WorldPlanOption, WorldOwnedPlanSnapshotV2 } from "../api/types";
 import { DurableSaveStatus, type DurableSaveState } from "../components/DurableSaveStatus";
@@ -332,6 +333,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   } | null;
   pending_write?: {
     phase: "prepare" | "commit";
+    single_request?: true;
     base_revision: number;
     prepared_revision: number | null;
     base_markdown: string;
@@ -506,6 +508,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
         && typeof value.pending_write.edit_generation === "number"
         ? {
           phase: value.pending_write.phase,
+          ...(value.pending_write.single_request === true ? { single_request: true as const } : {}),
           base_revision: value.pending_write.base_revision,
           prepared_revision: typeof value.pending_write.prepared_revision === "number"
             ? value.pending_write.prepared_revision
@@ -1955,6 +1958,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
           && snapshot.markdown === previousPending.markdown
           && snapshotFingerprint === (previousPending.page_presentation_sha256 ?? null)
           && (!layoutWrite || snapshot.loaded_revision === previousPending.base_revision + (layoutWriteWasNoOp ? 0 : 1))
+          && (!previousPending.single_request || snapshot.loaded_revision === previousPending.base_revision + 2)
           && (previousPending.title === undefined || snapshot.record.title === previousPending.title);
         if (committed) {
           const revision = await getWorldOwnedPlanCommittedRevision(exactId);
@@ -2057,8 +2061,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       if (serverPresentationRef.current && !submittedPresentation) {
         throw new Error("Recover the Plan layout before saving.");
       }
+      const singleRequest = !guestBuildActive() && isCurrent() && exactId === initialId
+        && !previousPending && focusedCardEditable && savedBasis.status === "verified"
+        && savedBasis.revision === baseRevision && !submittedPresentation && !serverPresentationRef.current
+        && submittedTitle === serverTitleRef.current && !!submittedMarkdown.trim()
+        && submittedMarkdown.trimEnd() !== baseMarkdown.trimEnd();
       const preparing = {
         phase: "prepare" as const,
+        ...(singleRequest ? { single_request: true as const } : {}),
         base_revision: baseRevision,
         prepared_revision: null,
         base_markdown: baseMarkdown,
@@ -2085,45 +2095,43 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         }, draft);
       };
       retainPending(preparing, savedLocal);
-      const scope = {
-        schema_version: "dmb_tiptap_markdown_write_prepare_v2" as const,
-        scope_mode: "world" as const,
-        world_id: worldId,
+      const write = {
+        world_id: worldId, document_id: exactId, markdown: submittedMarkdown,
+        title: submittedTitle, expected_revision: baseRevision,
       };
-      const prepared = await prepareTiptapMarkdownWrite({
-        ...scope,
-        document_id: exactId,
-        markdown: submittedMarkdown,
-        title: submittedTitle,
-        expected_revision: baseRevision,
-        ...(submittedPresentation ? { page_presentation: submittedPresentation } : {}),
-      });
-      if (!prepared.writer_ok || !prepared.writer_confirm_token || prepared.world_id !== worldId || prepared.title !== submittedTitle
-        || (prepared.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
-        || prepared.document_id !== exactId || (submittedPresentation && prepared.registry_revision !== baseRevision)) {
-        throw new Error(prepared.warnings.join(" ") || "Plan write could not be prepared.");
-      }
-      currentRevision = prepared.registry_revision;
-      revisionRef.current = currentRevision;
-      const preparedWrite = {
-        ...preparing,
-        phase: "commit" as const,
-        prepared_revision: prepared.registry_revision,
-      };
-      // A newer edit may have landed while preparation was in flight.
-      retainPending(preparedWrite, readDocumentDraft(worldId, draftScope, exactId));
+      let committed: Awaited<ReturnType<typeof savePlanEditor>>;
+      if (singleRequest) {
+        committed = await savePlanEditor(write);
+      } else {
+        const prepared = await prepareTiptapMarkdownWrite({
+          ...write,
+          schema_version: "dmb_tiptap_markdown_write_prepare_v2",
+          scope_mode: "world",
+          ...(submittedPresentation ? { page_presentation: submittedPresentation } : {}),
+        });
+        if (!prepared.writer_ok || !prepared.writer_confirm_token || prepared.world_id !== worldId || prepared.title !== submittedTitle
+          || (prepared.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
+          || prepared.document_id !== exactId || (submittedPresentation && prepared.registry_revision !== baseRevision)) {
+          throw new Error(prepared.warnings.join(" ") || "Plan write could not be prepared.");
+        }
+        currentRevision = prepared.registry_revision;
+        revisionRef.current = currentRevision;
+        // A newer edit may have landed while preparation was in flight.
+        retainPending({
+          ...preparing,
+          phase: "commit",
+          prepared_revision: prepared.registry_revision,
+        }, readDocumentDraft(worldId, draftScope, exactId));
 
-      const committed = await commitWorldOwnedPlanMarkdownWrite({
-        schema_version: "dmb_tiptap_markdown_write_commit_v2",
-        scope_mode: "world",
-        world_id: worldId,
-        document_id: exactId,
-        markdown: submittedMarkdown,
-        title: submittedTitle,
-        expected_revision: prepared.registry_revision,
-        writer_confirm_token: prepared.writer_confirm_token,
-        ...(submittedPresentation ? { page_presentation: submittedPresentation } : {}),
-      });
+        committed = await commitWorldOwnedPlanMarkdownWrite({
+          ...write,
+          schema_version: "dmb_tiptap_markdown_write_commit_v2",
+          scope_mode: "world",
+          expected_revision: prepared.registry_revision,
+          writer_confirm_token: prepared.writer_confirm_token,
+          ...(submittedPresentation ? { page_presentation: submittedPresentation } : {}),
+        });
+      }
       const layoutWriteWasNoOp = submittedMarkdown === baseMarkdown && submittedTitle === preparing.base_title
         && submittedPresentationFingerprint === preparing.base_page_presentation_sha256;
       if (!committed.writer_ok || committed.world_id !== worldId || committed.committed_record.schema_version !== "dmb_world_owned_plan_record_v2"
@@ -2131,6 +2139,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         || (committed.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
         || committed.document_id !== exactId || committed.committed_record.document_id !== exactId
         || committed.committed_record.world_id !== worldId || committed.committed_record.campaign_id !== null
+        || (singleRequest && (committed.registry_revision !== baseRevision + 2
+          || committed.committed_revision !== committed.registry_revision
+          || committed.committed_record.revision !== committed.registry_revision
+          || committed.committed_record.content_status !== "committed"))
         || (submittedPresentation && (committed.registry_revision !== baseRevision + (layoutWriteWasNoOp ? 0 : 1)
           || committed.committed_revision !== committed.registry_revision
           || committed.normalized_content_sha256 !== submittedPresentation.markdown_sha256))) {
