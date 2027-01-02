@@ -90,6 +90,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  }
  async function loadList(older=false){
   if(older&&pageBusy.current)return;
+  const readerAtStart=detailEpoch.current;
   const owner=scope.current,epoch=++listEpoch.current;pageBusy.current=true;setListing(true);setListError('');
   listRequest.current?.abort();
   const request=new AbortController();
@@ -97,7 +98,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   try{const page=await listConversations(worldId,filter,older?next??undefined:undefined,request.signal);
    if(!alive(owner)||epoch!==listEpoch.current)return;
    setListOwner(worldId);setItems(old=>older?[...new Map([...old,...page.items].map(item=>[item.conversation_id,item])).values()]:page.items);setNext(page.next_before);
-   if(!older){
+   if(!older&&readerAtStart===detailEpoch.current){
     const initial=page.items.find(item=>item.status==='active')??page.items[0];
     if(initial)void select(initial.conversation_id,fullDetails,initial);
     else clearReader();

@@ -1483,6 +1483,10 @@ function apiRequestTarget(
   const pageUrl = typeof window === "undefined" ? undefined : window.location.href;
   let normalizedPath = path;
   try { normalizedPath = decodeURIComponent(new URL(path, pageUrl).pathname); } catch { /* Not an admitted hosted URL. */ }
+  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/creative-decisions(?:\/|$)/i.test(normalizedPath)
+      && !creativeDecisionsPath.test(path)) {
+    throw new LiveApiError("GM choices require an exact same-origin HTTPS route or loopback.", 0);
+  }
   const recapReviewFamily = /^\/api\/live\/worlds\/[^/]+\/loose-ends\/recaps(?:\/|$)/.test(normalizedPath);
   if (recapReviewFamily && !isRecapReviewRequest(path, init)) {
     throw new LiveApiError("Recap review requires an exact same-origin route and request.", 0);

@@ -219,6 +219,9 @@ it('limits hosted GM edits to the exact owner routes and typed changes',async()=
  const change={operation:'correct',expected:'f'.repeat(64),replacement:{adopted:'Bells',rejected:[],unresolved:[]}};
  const post=(url:string,body:object)=>live.authenticatedApiFetch(url,{method:'POST',body:JSON.stringify(body)});
  await post(path+'/'+id,change);
+ for(const bad of [path+'/AAAAAAAA-AAAA-4AAA-AAAA-AAAAAAAAAAAA',path+'%2F'+id,path.replace('creative','%63reative')+'/'+id]){
+  await expect(post(bad,change)).rejects.toThrow(/exact same-origin HTTPS route/);
+ }
  await expect(post(path,change)).rejects.toThrow(/exact same-origin HTTPS route/);
  await expect(post(path+'/'+id+'?actor=x',change)).rejects.toThrow(/exact same-origin HTTPS route/);
  await expect(post(path+'/'+id,{...change,actor:'x'})).rejects.toThrow(/exact same-origin HTTPS route/);

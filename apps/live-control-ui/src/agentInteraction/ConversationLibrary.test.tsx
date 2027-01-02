@@ -588,3 +588,20 @@ it('keeps failed private changes out of other Worlds and never retries an uncert
  await screen.findByText('Current question');
  expect(load).toHaveBeenCalledTimes(2);
 });
+it('keeps the chosen source focused when the initial library list arrives late',async()=>{
+ let release!:()=>void;
+ const ready=new Promise<void>(resolve=>{release=resolve;});
+ vi.mocked(api.listConversations).mockImplementationOnce(async(world,status)=>{
+  await ready;
+  return {schema:'dmb_conversation_library_v1',world_id:world,status,items:[meta(current),meta(old)],next_before:null};
+ });
+ vi.mocked(api.creativeChoices).mockResolvedValueOnce([{...prep,origins:prep.origins.map(o=>({...o,conversation:old}))}]);
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'GM choices'}));
+ fireEvent.click(await screen.findByText('Source messages'));
+ fireEvent.click(screen.getByText('Offer · Message 1'));
+ await screen.findByText('Archived question');
+ await act(async()=>{release();await ready;});
+ expect(screen.queryByText('Current question')).toBeNull();
+ expect(document.activeElement).toHaveTextContent('Archived question');
+});
