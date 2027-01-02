@@ -49,15 +49,15 @@ _SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name",
 
 
 class _LastIndex:
-    """Share one owner index qualified by the current revision and support."""
+    """Keep separate qualified owner indexes for populated and empty subject sets."""
 
     def __init__(self):
         self.lock = Lock()
-        self.slot = None
+        self.slots = {}
 
-    def reuse_ready(self, key, equivalent):
+    def reuse_ready(self, key, equivalent, *, empty=False):
         with self.lock:
-            item = self.slot
+            item = self.slots.get(empty)
             if item is None or item[0] == key or not item[2].done():
                 return None
         # The proof can open a database snapshot. Avoid holding the cache lock
@@ -66,11 +66,11 @@ class _LastIndex:
             return item[2].result()
         return None
 
-    def read(self, key, build):
+    def read(self, key, build, *, empty=False):
         if key is None:
             return build(), monotonic()
         with self.lock:
-            item = self.slot
+            item = self.slots.get(empty)
             # The exact key fences completed data. Only an unfinished build
             # needs a deadline so a stuck leader cannot block future reads.
             if item and item[0] == key and (item[2].done() or monotonic() < item[1]):
@@ -78,7 +78,7 @@ class _LastIndex:
                 leader = False
             else:
                 future = Future()
-                self.slot = (key, monotonic() + 90, future)
+                self.slots[empty] = (key, monotonic() + 90, future)
                 leader = True
         if not leader:
             return future.result(timeout=30)
@@ -86,8 +86,9 @@ class _LastIndex:
             index = build()
         except BaseException as exc:
             with self.lock:
-                if self.slot and self.slot[2] is future:
-                    self.slot = None
+                item = self.slots.get(empty)
+                if item and item[2] is future:
+                    del self.slots[empty]
             future.set_exception(exc)
             raise
         ready = index, monotonic()
@@ -195,9 +196,10 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
                 and _current_source_authority(context.database, previous_head, head.source_epoch)
             )
 
-        cached = _retained.reuse_ready(key, equivalent) if key is not None else None
+        empty = not root_subjects
+        cached = _retained.reuse_ready(key, equivalent, empty=empty) if key is not None else None
         if cached is None:
-            cached = _retained.read(key, lambda: build(query_spec))
+            cached = _retained.read(key, lambda: build(query_spec), empty=empty)
         (entries, labels), ready_at = cached
         if ready_at < roles_started:
             break
