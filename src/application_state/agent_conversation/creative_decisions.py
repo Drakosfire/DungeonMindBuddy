@@ -30,6 +30,11 @@ class Scope(_Record):
     audience: Literal["gm"]
 
 
+def decision_scope(world: str, actor: Hash, *, hosted: bool) -> Scope:
+    return Scope(world=world, actor=actor, campaign=None,
+                 branch="world-lore-v1" if hosted else "local-world-lore-v1", audience="gm")
+
+
 class Source(_Record):
     """Host proof for a completed turn that the caller reauthorized for reuse."""
 

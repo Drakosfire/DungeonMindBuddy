@@ -87,7 +87,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
-                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere"])
+                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -262,6 +262,44 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case == "unrelated":
         question = "Create a desert encounter."
     expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
+    if case == "http":
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from apps.live_control_server.routes import conversation_library as api
+
+        app = FastAPI()
+        app.include_router(api.router)
+        path = "/api/live/agent/worlds/managed/conversations/creative-decisions"
+        user = SimpleNamespace(subject="test", role="gm", auth_method="local_operator")
+        with monkeypatch.context() as m, TestClient(app) as client:
+            m.setattr(api, "enforce_native_graph_gm", lambda _: user)
+            response = client.get(path)
+            assert response.status_code == 200, response.text
+            assert "no-store" in response.headers["cache-control"]
+            [entry] = response.json()["choices"]
+            assert entry["choice"] == revised and len(entry["origins"]) == 3
+            assert offer not in response.text
+            assert client.get(path + "?actor=test").status_code == 422
+            url = path + "/" + entry["adoption_id"]
+            expected = dict(revised, adopted="silver mirror")
+            change = dict(operation="correct", expected=entry["revision_sha256"], replacement=expected)
+            user.subject = "other"
+            assert client.get(path).json()["choices"] == []
+            assert client.post(url, json=change).status_code == 409
+            user.subject = "test"
+            assert client.post(url, json=dict(change, actor="test")).status_code == 422
+            with monkeypatch.context() as transfer:
+                successor = SimpleNamespace(subject="successor", role="gm", auth_method="local_operator")
+                checks = iter([user, successor])
+                transfer.setattr(api, "enforce_native_graph_gm", lambda _: next(checks))
+                assert client.post(url, json=change).status_code == 403
+            assert client.get(path).json()["choices"] == [entry]
+            saved = client.post(url, json=change)
+            assert saved.status_code == 200, saved.text
+            [latest] = saved.json()["choices"]
+            assert latest["choice"] == expected and latest["can_undo"]
+            assert client.post(url, json=change).status_code == 409
     if case.startswith("manual"):
         import psycopg
         from application_state.agent_conversation.creative_capture import authorized_pair
