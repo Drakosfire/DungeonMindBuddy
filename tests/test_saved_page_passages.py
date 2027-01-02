@@ -299,6 +299,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     from application_state.content import pages
     from application_state.ingest.document_search_work import pending_document_search_work
     from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import page_search_backfill as search
     from apps.live_control_server.services import saved_recap_passages as publisher
 
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
@@ -337,6 +338,12 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     def deny(_):
         raise PermissionError("access revoked")
 
+    background = search._BackgroundPublisher(tmp_path, authorize, 15)
+
+    def sweep(worker):
+        return search._sweep(tmp_path, None, authorize, lambda: False,
+                             publish_work=worker, prepare_batch=worker.prepare_batch)
+
     with monkeypatch.context() as patch:
         class ReachedSnapshot(Exception):
             pass
@@ -349,10 +356,36 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
             publish(stale, deny)
         with pytest.raises(publisher.admission.RetainedRecapBindingMismatch):
             publish(stale)
-        for other in (replace(stale, object_revision=stale.object_revision + 1),
-                      replace(stale, recap_session=32), replace(stale, binding_version=first.binding_version)):
+        unrelated = [
+            replace(stale, object_revision=stale.object_revision + 1),
+            replace(stale, recap_session=32),
+            replace(stale, native_world_id="foreign-native-world"),
+            replace(stale, binding_version=first.binding_version),
+            replace(stale, binding_recheck=False),
+        ]
+        for other in unrelated:
             with pytest.raises(ReachedSnapshot):
                 publish(other)
+        assert publisher.stale_recap_bindings([stale, *unrelated]) == [stale]
+
+        attempted = []
+        ordinary = search._publish
+
+        def record_attempt(root, world_id, authorize_world, work):
+            attempted.append(work)
+            return ordinary(root, world_id, authorize_world, work)
+
+        patch.setattr(search, "_publish", record_attempt)
+        assert sweep(background) == (0, 1)
+        assert sweep(background) == (0, 1)
+        assert attempted == []
+
+        def unavailable(_):
+            raise TimeoutError("synthetic batch failure")
+
+        patch.setattr(search, "stale_recap_bindings", unavailable)
+        assert sweep(search._BackgroundPublisher(tmp_path, authorize, 15)) == (0, 1)
+        assert attempted == [stale]
 
     assert pending() == [stale]
     snapshot = pages.snapshot_page(page.document_id, world_id=world.world_id)
@@ -364,7 +397,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
     fresh, = pending()
     assert not fresh.binding_recheck
     assert fresh.generation > stale.generation
-    assert publish(fresh)
+    assert sweep(background) == (1, 0)
     assert not pending()
 
 
@@ -528,7 +561,7 @@ def test_background_search_backs_off_unchanged_work_and_accepts_changed_binding(
 
     monkeypatch.setattr(search, "_publish", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
 
     for now in range(0, 301, 15):
         assert not attempt(old)
@@ -597,7 +630,7 @@ def test_background_search_slow_retries_for_proven_stale_recap_only(tmp_path, mo
 
     monkeypatch.setattr(search, "publish_pending_recap", publish)
     monkeypatch.setattr(search, "monotonic", lambda: now)
-    attempt = search._background_publisher(tmp_path, lambda _: None, 15)
+    attempt = search._BackgroundPublisher(tmp_path, lambda _: None, 15)
     assert not attempt(old)
     assert not attempt(fresh)
     now = 15
@@ -682,7 +715,8 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     asyncio.run(asyncio.wait_for(run(), timeout=5))
 
 
-def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pause_in_batch", [False, True])
+def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch, pause_in_batch):
     import asyncio
     import threading
     from contextlib import nullcontext
@@ -696,6 +730,9 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
     conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
     monkeypatch.setattr(transactions, "connect", lambda _: conn)
     older = [SimpleNamespace(generation=n, document_class=None, recap_session=None, binding_recheck=False) for n in (1, 2)]
+    if pause_in_batch:
+        older[0] = SimpleNamespace(generation=1, document_class="recap", recap_session=8,
+                                   recap_campaign_id="campaign", binding_recheck=True, world_id="previous")
     saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104, binding_recheck=False)]
     source_id = UUID(int=3)
     started, release = threading.Event(), threading.Event()
@@ -714,7 +751,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
 
         def publish(root, work, *, authorize_world):
             seen.append(work.generation)
-            if work.generation == 1:
+            if work.generation == 1 and not pause_in_batch:
                 started.set()
                 assert release.wait(5)
                 raise TimeoutError("Older recovery work failed")
@@ -722,6 +759,13 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
                 loop.call_soon_threadsafe(stop.set)
             return True
 
+        def preflight(work_items):
+            assert pause_in_batch and work_items == older[:1]
+            started.set()
+            assert release.wait(5)
+            raise TimeoutError("Recovery batch could not verify the retained records")
+
+        monkeypatch.setattr(search, "stale_recap_bindings", preflight)
         monkeypatch.setattr(search, "pending_document_search_work", pending)
         monkeypatch.setattr(search, "publish_pending_page", publish)
         monkeypatch.setattr(search, "publish_pending_recap", publish)
@@ -730,7 +774,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             assert await asyncio.to_thread(started.wait, 5)
             with transactions.unit_of_work() as active:
                 wake_search_after_page_save(active, world_id="recent", source_id=source_id)
-                assert seen == [1]
+                assert seen == ([] if pause_in_batch else [1])
             release.set()
             await asyncio.wait_for(worker, 5)
         finally:
@@ -739,7 +783,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             await worker
 
     asyncio.run(run())
-    assert seen == [1, 3, 2]
+    assert seen == ([3, 1, 2] if pause_in_batch else [1, 3, 2])
 
 
 def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):

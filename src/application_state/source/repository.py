@@ -64,8 +64,18 @@ def get_source_revision_metadata(
     conn: psycopg.Connection, *, bindings: list[tuple[str, str]], world_id: str,
 ) -> list[SourceRevisionMetadata]:
     """Exact revision coordinates without selecting or opening Markdown."""
+    return get_source_revision_metadata_by_world(
+        conn, bindings=[(world_id, artifact_id, digest) for artifact_id, digest in bindings],
+    )
+
+
+def get_source_revision_metadata_by_world(
+    conn: psycopg.Connection, *, bindings: list[tuple[str, str, str]],
+) -> list[SourceRevisionMetadata]:
+    """Resolve each artifact and digest only in its requested World."""
     if not bindings:
         return []
+    worlds, artifacts, digests = zip(*bindings, strict=True)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
@@ -74,12 +84,11 @@ def get_source_revision_metadata(
                    r.media_type, r.encoding, r.lineage, r.created_at
             FROM source.revision r
             JOIN source.artifact a USING (source_artifact_id)
-            JOIN unnest(%s::text[], %s::text[]) AS requested(artifact_id, digest)
-              ON r.source_artifact_id = requested.artifact_id
+            JOIN unnest(%s::text[], %s::text[], %s::text[]) AS requested(world_id, artifact_id, digest)
+              ON a.world_id = requested.world_id AND r.source_artifact_id = requested.artifact_id
              AND r.content_sha256 = requested.digest
-            WHERE a.world_id = %s
             """,
-            ([key[0] for key in bindings], [key[1] for key in bindings], world_id),
+            (list(worlds), list(artifacts), list(digests)),
         )
         return [SourceRevisionMetadata.model_validate(row) for row in cur.fetchall()]
 
