@@ -350,3 +350,32 @@ it("marks shared graph roles without treating equal text as identity",async()=>{
   expect(rows[1]).not.toHaveTextContent("Also on the link");
   expect(rows[1]).toHaveTextContent("unclear");
 });
+
+it("lets the reader retry interrupted paths in place and stops on denial or a mismatched catalogue",async()=>{
+  const {NativeGraphDemoApiError}=await import("./nativeGraphDemoApi");
+  const graph={nodes:[],edges:[],world_id:"a",revision_id:"1"} as unknown as NativeGraph;
+  const show=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,"showModal");
+  Object.defineProperty(HTMLDialogElement.prototype,"showModal",{configurable:true,value(){this.open=true;}});
+  try{
+    for(const final of [null,new NativeGraphDemoApiError("private","denied",403),
+      new NativeGraphDemoApiError("private","invalid_managed_world_response",502)]){
+      const read=vi.fn().mockRejectedValueOnce(final?new NativeGraphDemoApiError("private","gateway",504):new TypeError("private"));
+      if(final)read.mockRejectedValueOnce(final);
+      else read.mockResolvedValueOnce({claims:[],groups:[],related:[],narrative:{sessions:[],unplaced:0}});
+      const app=render(<GraphPaths graph={graph} read={read} storyOpen initial={null} inspect={vi.fn()}/>);
+      expect(await screen.findByRole("alert")).not.toHaveTextContent("private");
+      expect(read).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button",{name:"Retry connections"}));
+      if(final)expect(await screen.findByRole("alert")).toHaveTextContent(final.status===403?"Check your sign-in":"refresh the graph");
+      else expect(await screen.findByText(/No matching recap/)).toBeVisible();
+      expect(screen.queryByText("Retry connections")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(read.mock.calls[1][0]).toBe(graph);
+      expect(read.mock.calls[0][1].aborted).toBe(true);
+      app.unmount();
+    }
+  }finally{
+    if(show)Object.defineProperty(HTMLDialogElement.prototype,"showModal",show);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
+  }
+});
