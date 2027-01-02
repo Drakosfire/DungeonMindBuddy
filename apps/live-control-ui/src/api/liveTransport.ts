@@ -1136,6 +1136,8 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     const text = (v: unknown) => typeof v === "string" && v.trim().length > 0;
     const list = (v: unknown) => Array.isArray(v) && v.every(text);
     return (Object.keys(value).length === 2 && text(value.scene) && text(value.avoid))
+      || (body.operation === "correct" && Object.keys(value).length === 2
+        && Array.isArray(value.rejected) && value.rejected.length > 0 && list(value.rejected) && list(value.unresolved))
       || (Object.keys(value).length === 3 && text(value.adopted) && list(value.rejected) && list(value.unresolved));
   }
   const conversationLifecycle = /^\/api\/live\/agent\/worlds\/([a-z0-9][a-z0-9_-]{0,62})\/conversations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:resume|archive|trash|restore|delete)$/.exec(path);

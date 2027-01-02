@@ -218,6 +218,12 @@ it('limits hosted GM edits to the exact owner routes and typed changes',async()=
  await library.creativeChoices('world-one',new AbortController().signal);
  const change={operation:'correct',expected:'f'.repeat(64),replacement:{adopted:'Bells',rejected:[],unresolved:[]}};
  const post=(url:string,body:object)=>live.authenticatedApiFetch(url,{method:'POST',body:JSON.stringify(body)});
+ const constraint={...change,replacement:{rejected:['Drums'],unresolved:[]}};
+ await post(path+'/'+id,constraint);
+ for(const invalid of [{...constraint,operation:'supersede'},{...change,replacement:{rejected:[],unresolved:[]}},
+     {...constraint,replacement:{...constraint.replacement,owner:'peer'}}]){
+  await expect(post(path+'/'+id,invalid)).rejects.toThrow(/exact same-origin HTTPS route/);
+ }
  await post(path+'/'+id,change);
  for(const bad of [path+'/AAAAAAAA-AAAA-4AAA-AAAA-AAAAAAAAAAAA',path+'%2F'+id,path.replace('creative','%63reative')+'/'+id]){
   await expect(post(bad,change)).rejects.toThrow(/exact same-origin HTTPS route/);
@@ -225,6 +231,6 @@ it('limits hosted GM edits to the exact owner routes and typed changes',async()=
  await expect(post(path,change)).rejects.toThrow(/exact same-origin HTTPS route/);
  await expect(post(path+'/'+id+'?actor=x',change)).rejects.toThrow(/exact same-origin HTTPS route/);
  await expect(post(path+'/'+id,{...change,actor:'x'})).rejects.toThrow(/exact same-origin HTTPS route/);
- expect(fetch).toHaveBeenCalledTimes(2);
+ expect(fetch).toHaveBeenCalledTimes(3);
  fetch.mock.calls.forEach(call=>expect(new Headers(call[1]?.headers).has('Authorization')).toBe(false));
 });

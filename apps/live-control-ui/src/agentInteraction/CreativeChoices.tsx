@@ -15,8 +15,10 @@ function Lines({title,values,onChange}:{title:string;values:string[];onChange:(i
 function Editor({entry,mode,submit,cancel}:{entry:CreativeEntry;mode:'correct'|'supersede';submit:(change:CreativeChange)=>void;cancel:()=>void}){
   const [draft,set]=useState<CreativeChoice>(mode==='correct'?entry.choice:{adopted:'',rejected:[],unresolved:[]});
   const exclusion='scene' in draft;
+  const emptyConstraint=!exclusion && !('adopted' in draft) && !draft.rejected.some(x=>x.trim());
   return <form onSubmit={e=>{
     e.preventDefault();
+    if(emptyConstraint)return;
     const replacement=exclusion?draft:{...draft,rejected:draft.rejected.filter(x=>x.trim()),unresolved:draft.unresolved.filter(x=>x.trim())};
     submit({entry,operation:mode,replacement});
   }}>
@@ -28,11 +30,12 @@ function Editor({entry,mode,submit,cancel}:{entry:CreativeEntry;mode:'correct'|'
       <label>Scene<textarea required value={draft.scene} onChange={e=>set({...draft,scene:e.target.value})}/></label>
       <label>Leave out<textarea required value={draft.avoid} onChange={e=>set({...draft,avoid:e.target.value})}/></label>
     </>:<>
-      <label>Use in prep<textarea required rows={3} value={draft.adopted} onChange={e=>set({...draft,adopted:e.target.value})}/></label>
+      {'adopted' in draft && <label>Use in prep<textarea required rows={3} value={draft.adopted} onChange={e=>set({...draft,adopted:e.target.value})}/></label>}
       <Lines title="Leave out" values={draft.rejected} onChange={rejected=>set({...draft,rejected})}/>
       <Lines title="Still open" values={draft.unresolved} onChange={unresolved=>set({...draft,unresolved})}/>
     </>}
-    <div className="gm-actions"><button type="submit">Save choice</button><button type="button" onClick={cancel}>Cancel</button></div>
+    {emptyConstraint&&<p role="status">Keep at least one item to leave out, or cancel and choose Forget.</p>}
+    <div className="gm-actions"><button type="submit" disabled={emptyConstraint}>Save choice</button><button type="button" onClick={cancel}>Cancel</button></div>
   </form>;
 }
 
@@ -76,13 +79,13 @@ export function CreativeChoices({worldId,open}:{worldId:string;open:(source:Crea
         <small>{'scene' in c?'Scene exclusion':'GM choice'} · {new Date(entry.revised_at).toLocaleString()}</small>
         {mode!=='correct'&&<>
         {'scene' in c?<><h3>{c.scene}</h3><p><strong>Leave out</strong> {c.avoid}</p></>:<>
-          <h3>{c.adopted}</h3>
+          <h3>{c.adopted ?? 'Ruled out'}</h3>
           {c.rejected.map(value=><p key={value}><strong>Leave out</strong> {value}</p>)}
           {c.unresolved.map(value=><p key={value}><strong>Still open</strong> {value}</p>)}
         </>}
         <details><summary>Source messages</summary><div className="gm-actions">
           {entry.origins.map((o,i)=><button key={o.turn} disabled={!!editing} onClick={()=>open(o)}>
-            {i===0?'Offer':i===1?'Choice':'Revision '+(i-1)} · Message {o.sequence}</button>)}
+            {i===0?'Offer':i===1?'Decision':'Revision '+(i-1)} · Message {o.sequence}</button>)}
         </div></details></>}
         {mode==='forget'?<>
           <p>Stop using this choice in future chats? The original conversation and private revision history will remain. This cannot be undone.</p>
