@@ -96,10 +96,12 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       const last=a.segments.filter(x=>x.activity==="combat").at(-1);
       const first=b.segments.slice(0,3).find(x=>x.activity==="combat");
       if(!last||!first||(s===a?last:first).id!==g.id)return null;
-      const link=b.links.find(l=>l.now.some(id=>first.members.includes(id))&&l.earlier.some(id=>last.members.includes(id)));
-      if(!link)return null;
-      const dest=(t===a?link.earlier:link.now).find(id=>(t===a?last:first).members.includes(id))!;
-      return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · shared evidence</button>;
+      // Shared citations qualify the pair. Witness IDs carry no narrative ordering.
+      const linked=b.links.some(l=>l.now.some(id=>first.members.includes(id))&&l.earlier.some(id=>last.members.includes(id)));
+      if(!linked)return null;
+      const dest=t===a?last.members.at(-1):first.members[0];
+      if(!dest)return null;
+      return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · {t===a?"last":"first"} event in group · shared evidence</button>;
     });
   }
   function developmentPreview(id:string,prefix:string){
