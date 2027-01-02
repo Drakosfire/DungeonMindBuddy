@@ -55,6 +55,17 @@ class _LastIndex:
         self.lock = Lock()
         self.slot = None
 
+    def reuse_ready(self, key, equivalent):
+        with self.lock:
+            item = self.slot
+            if item is None or item[0] == key or not item[2].done():
+                return None
+        # The proof can open a database snapshot. Avoid holding the cache lock
+        # and keep the original key so later checks still use the build epoch.
+        if equivalent(item[0]):
+            return item[2].result()
+        return None
+
     def read(self, key, build):
         if key is None:
             return build(), monotonic()
@@ -169,11 +180,25 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
         # conflicting admitted labels, including labels that match no role.
         root_subjects = frozenset(graph.claims.keys() | graph.roles.keys())
         query_spec = replace(_SHARED_QUERY if support is not None else _QUERY, root_subjects=root_subjects)
-        key = None if support is None else (
+        reuse_scope = (
             principal, request.managed_world_id, request.native_world_id, request.binding_version,
-            head, context.projection, support, query_spec,
+            context.projection, support, query_spec,
         )
-        (entries, labels), ready_at = _retained.read(key, lambda: build(query_spec))
+        key = None if support is None else (reuse_scope, head)
+
+        def equivalent(previous):
+            previous_scope, previous_head = previous
+            return (
+                previous_scope == reuse_scope
+                and previous_head.source_epoch < head.source_epoch
+                and _matches_record_head(previous_head, head)
+                and _current_source_authority(context.database, previous_head, head.source_epoch)
+            )
+
+        cached = _retained.reuse_ready(key, equivalent) if key is not None else None
+        if cached is None:
+            cached = _retained.read(key, lambda: build(query_spec))
+        (entries, labels), ready_at = cached
         if ready_at < roles_started:
             break
         # After waiting for facts, use the current App journal. If a subject
