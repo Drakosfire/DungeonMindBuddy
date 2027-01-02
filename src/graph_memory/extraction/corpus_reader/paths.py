@@ -31,7 +31,7 @@ def _pin(meta):
     )
 
 
-def admitted_index(assertions):
+def admitted_index(assertions, *, labels=None):
     summaries = defaultdict(list)
     names = set()
     edges = set()
@@ -48,6 +48,8 @@ def admitted_index(assertions):
             if p.get("schema") == "dmb_corpus_claim_v1":
                 if a.predicate == "dnd5e:summary" and a.value.kind == "literal":
                     summaries[subject].append((pin, p))
+                    if labels is not None and isinstance(a.value.value, str):
+                        labels.setdefault(subject, set()).add(" ".join(a.value.value.split()))
                 continue
             if p.get("schema") != "dmb_corpus_topology_v1":
                 continue
@@ -62,6 +64,8 @@ def admitted_index(assertions):
                 and p.get("surface") == a.value.value
             ):
                 names.add((subject, pin, role, index, a.value.value))
+                if labels is not None:
+                    labels.setdefault(subject, set()).add(a.value.value)
             if (
                 p.get("kind") == "role"
                 and a.predicate == "dnd5e:associated_with"

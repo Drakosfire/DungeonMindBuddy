@@ -1,6 +1,7 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
 from concurrent.futures import Future
+from dataclasses import replace
 from threading import Lock
 from time import monotonic
 
@@ -84,33 +85,46 @@ def _support(bound):
                                     bound["binding_version"])
 
 
-def _catalogue(bound, principal, request, stale):
+def _catalogue(bound, principal, request, stale, *, sessions=False):
+    from ..models.native_graph_explorer import NativeGraphPathsRequest
+
     context = admission.record_name_scope(bound, principal)
     if context is None:
+        if sessions:
+            raise stale
         admitted, pin, _, assertions, _ = inspection.presentation_records(
             InspectionScope(managed_world_id=request.managed_world_id),
             principal, admitted_binding=bound,
         )
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
-        return pin, admitted_index(assertions), None, None
+        return pin, admitted_index(assertions), None, None, None
+    query_spec = _QUERY
+    if sessions:
+        request = NativeGraphPathsRequest(
+            managed_world_id=request.managed_world_id, native_world_id=bound["native_world_id"],
+            binding_version=bound["binding_version"], revision_id=context.head.revision_id,
+        )
+        query_spec = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
     if context.head.revision_id != request.revision_id:
         raise stale
 
     def authorize(_conn, query, projection):
         explorer._assert_binding(bound, principal, authorize_after_read=True)
-        return query == _QUERY and projection == context.projection
+        return query == query_spec and projection == context.projection
 
     support = _support(bound)
+    if sessions and support is None:
+        raise stale
     key = None if support is None else (
         principal, request.managed_world_id, request.native_world_id, request.binding_version,
-        context.head, context.projection, support,
+        context.head, context.projection, support, sessions,
     )
 
     def build():
         try:
             selected = read_visible_record_facts(
-                context.database, query=_QUERY, request=context.projection,
+                context.database, query=query_spec, request=context.projection,
                 domain_contract=context.domain, semantic_profile=context.profile,
                 domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
                 source_projection=admission.project_current_document_sources,
@@ -120,13 +134,14 @@ def _catalogue(bound, principal, request, stale):
             raise stale from exc
         if selected.head != context.head:
             raise stale
-        entries = admitted_index(selected.assertions)
+        labels = {} if sessions else None
+        entries = admitted_index(selected.assertions, labels=labels)
         if support is not None and _support(bound) != support:
             raise stale
-        return entries
+        return entries, labels
 
-    entries = _retained.read(key, build)
-    return InspectionPin(**request.model_dump()), entries, context.head, support
+    entries, labels = _retained.read(key, build)
+    return InspectionPin(**request.model_dump()), entries, context.head, support, labels
 
 
 def _roles(binding):
@@ -142,7 +157,25 @@ def _roles(binding):
         return graph, relations, current_types(conn, scope, graph)
 
 
-def read_paths(request, principal):
+def _visible_labels(claims, labels, stale):
+    result = {}
+    for claim in claims:
+        for key in [claim["id"], *(rid for rid, _, _ in claim["roles"])]:
+            values = labels.get(key, ())
+            if len(values) != 1 or key in result:
+                raise stale
+            text = next(iter(values))
+            if not text.strip():
+                raise stale
+            result[key] = text
+    return result
+
+
+def read_sessions(request, principal):
+    return read_paths(request, principal, sessions=True)
+
+
+def read_paths(request, principal, *, sessions=False):
     explorer._require_gm(principal)
     if isinstance(principal, HostedGuestGraphPrincipal):
         raise explorer.NativeGraphExplorerError(
@@ -152,18 +185,22 @@ def read_paths(request, principal):
     stale = explorer.NativeGraphExplorerError(
         "graph_changed", "Refresh the graph to see current paths.", 409
     )
-    if (request.native_world_id, request.binding_version) != (
+    if not sessions and (request.native_world_id, request.binding_version) != (
         bound["native_world_id"],
         bound["binding_version"],
     ):
         raise stale
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
-    pin, entries, record_head, support = _catalogue(bound, principal, request, stale)
+    pin, entries, record_head, support, labels = _catalogue(
+        bound, principal, request, stale, sessions=sessions,
+    )
     graph, relations, types = _roles(bound)
     subjects = {}
     view = indexed_paths(graph, entries, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
+    if sessions:
+        view["labels"] = _visible_labels(view["claims"], labels, stale)
     view["narrative"] = project_narrative(view["claims"], entries)
     for claim in view["claims"]:
         facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
@@ -183,7 +220,7 @@ def read_paths(request, principal):
             raise stale
     explorer._assert_binding(bound, principal, authorize_after_read=True)
     return {
-        "schema": "dmb_native_graph_paths_v1",
+        "schema": "dmb_native_sessions_v1" if sessions else "dmb_native_graph_paths_v1",
         "scope": pin.model_dump(mode="json"),
         **view,
     }
