@@ -36,9 +36,23 @@ function DirectPaths({api,world,title,scope,connections}:Props & {connections:bo
     const finish=(data:Read|null,failure?:string)=>{
       if(!controller.signal.aborted)setReply({api,data,failure});
     };
-    void api.readSessions!(controller.signal).then(finish,error=>finish(null,readFailure(error)));
+    let preview:Read|null=null;
+    async function load() {
+      const opening=await api.readSessions!(controller.signal,connections);
+      if (!opening.preview) {
+        finish(opening);
+        return;
+      }
+      preview=opening;
+      finish(preview);
+      if (!controller.signal.aborted)finish(await api.readSessions!(controller.signal));
+    }
+    void load().catch(error=>{
+      const failure=readFailure(error);
+      finish(failure==="interrupted"?preview:null,failure);
+    });
     return ()=>controller.abort();
-  },[api,attempt]);
+  },[api,attempt,connections]);
   const graph=useMemo(()=>({nodes:Array.from(data?.labels??[],([id,name])=>({id,name}))}),[data]);
   return <main className="buddy-paths direct-sessions">
     <header><h2>{viewName} · {title}</h2><a href={"/graph?world="+encodeURIComponent(world)}>Open graph</a></header>
@@ -49,8 +63,11 @@ function DirectPaths({api,world,title,scope,connections}:Props & {connections:bo
           <button onClick={()=>retry(n=>n+1)}>Retry</button>
         </> : <>{viewName} could not be verified for this World. Refresh the page.</>}
     </div>:<>
+      {data.preview && (reply?.failure ? <div role="alert">
+        Full Connections could not finish loading. <button onClick={()=>retry(n=>n+1)}>Retry</button>
+      </div> : <p role="status">Loading all connections…</p>)}
       {connections
-        ? <DirectConnectionViews scope={scope} paths={data.paths} graph={graph} inspect={inspect}/>
+        ? <DirectConnectionViews scope={scope} paths={data.paths} graph={graph} inspect={inspect} preview={data.preview}/>
         : <Story scope={scope} paths={data.paths} graph={graph} initial={null} inspect={inspect}/>}
       {focus && data.labels.has(focus) && <Evidence key={focus} api={api} data={data} id={focus} close={()=>inspect(null)}
         connections={connections}/>}
@@ -60,8 +77,8 @@ function DirectPaths({api,world,title,scope,connections}:Props & {connections:bo
 
 const connectionViews = ["Connections", "Directory", "Chronology"] as const;
 
-function DirectConnectionViews({scope,paths,graph,inspect}:{
-  scope:string;paths:Paths;graph:PathNames;inspect(id:string):void
+function DirectConnectionViews({scope,paths,graph,inspect,preview}:{
+  scope:string;paths:Paths;graph:PathNames;inspect(id:string):void;preview?:boolean
 }){
   const [view,setView]=useState<(typeof connectionViews)[number]>("Connections");
   const [focus,setFocus]=useState<string|null>(null);
@@ -74,7 +91,7 @@ function DirectConnectionViews({scope,paths,graph,inspect}:{
   return <>
     <div className="buddy-paths-tools direct-connection-views" role="group" aria-label="Connection views">
       {connectionViews.map(name=><button key={name} type="button" aria-pressed={view===name}
-        onClick={()=>show(name)}>{name}</button>)}
+        disabled={preview && name!=="Connections"} onClick={()=>show(name)}>{name}</button>)}
     </div>
     {view==="Directory"
       ? <WorldDirectory graph={graph} paths={paths} initial={focus}
@@ -83,7 +100,7 @@ function DirectConnectionViews({scope,paths,graph,inspect}:{
       : view==="Chronology"
         ? <Story graph={graph} paths={paths} scope={scope} initial={focus} changeFocus={setFocus}
             initialPlace={place} inspect={inspect}/>
-        : <ConnectionsBrowser graph={graph} paths={paths} initial={focus} select={setFocus} inspect={inspect}/>}
+        : <ConnectionsBrowser graph={graph} paths={paths} initial={focus} select={setFocus} inspect={inspect} preview={preview}/>}
   </>;
 }
 
@@ -95,6 +112,7 @@ function Evidence({api,data,id,close,connections}:{
   useEffect(()=>{
     const controller=new AbortController();
     if(!dialog.current?.open)dialog.current?.showModal();
+    set(undefined);
     async function read(){
       const result=await api.inspectCurrentNode?.(id,controller.signal);
       if(!controller.signal.aborted)set(result && sameInspectionPin(result.scope,data.scope)

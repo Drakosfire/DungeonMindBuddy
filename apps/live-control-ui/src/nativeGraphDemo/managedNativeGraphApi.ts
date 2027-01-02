@@ -829,11 +829,13 @@ export function createManagedNativeGraphApi(
       if (result.status === "committed" && result.graph) registerSnapshot(result.graph, startedGeneration);
       return result;
     },
-    async readSessions(signal) {
+    async readSessions(signal, allowPreview=false) {
       const started = generation;
       const access=getNativeGraphAccessGeneration();
       const request=()=>send(BASE+"/sessions",{
-        method:"POST", headers:{Accept:"application/json","Content-Type":"application/json"},
+        method:"POST",
+        headers:{Accept:"application/json","Content-Type":"application/json",
+          ...(allowPreview?{"X-Buddy-Connections-Preview":"1"}:{})},
         body:JSON.stringify({managed_world_id:managedWorldId}),signal,
       },started,true);
       // Only replay the passive request once, before parsing any catalogue.
@@ -848,10 +850,11 @@ export function createManagedNativeGraphApi(
           throw error;
         },
       );
-      if(signal.aborted || generation!==started || invalidated)throw abortError();
+      if(signal.aborted || generation!==started || invalidated || access!==getNativeGraphAccessGeneration())throw abortError();
       if(!response.ok)await throwManagedResponseError(response,body);
       const invalid=()=>invalidManagedGraph("Sessions do not match the current World.");
-      if(!isRecord(body)||body.schema!=="dmb_native_sessions_v1"||!isInspectionPin(body.scope)
+      const preview=allowPreview && isRecord(body) && body.schema==="dmb_native_sessions_preview_v1";
+      if(!isRecord(body)||(!preview && body.schema!=="dmb_native_sessions_v1")||!isInspectionPin(body.scope)
         ||body.scope.managed_world_id!==managedWorldId||!isRecord(body.labels)||Array.isArray(body.labels)
         ||(binding && (body.scope.native_world_id!==binding.nativeWorldId || body.scope.binding_version!==binding.bindingVersion)))throw invalid();
       const labels=new Map<string,string>();
@@ -859,9 +862,9 @@ export function createManagedNativeGraphApi(
         if(!id.trim()||!nonEmptyString(label))throw invalid();
         labels.set(id,label);
       }
-      const paths=validateSessionPaths(body,labels);
+      const paths=validateSessionPaths(body,labels,preview);
       if(!paths)throw invalid();
-      return {scope:body.scope,paths,labels};
+      return {scope:body.scope,paths,labels,...(preview?{preview:true as const}:{})};
     },
     async readPaths(graph, signal) {
       const pin = assertCurrentSnapshot(graph);

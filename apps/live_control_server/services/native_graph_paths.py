@@ -46,6 +46,8 @@ _QUERY = RecordFactQuery(
     literal_text_predicates=frozenset({"dnd5e:name"}),
 )
 _SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
+_RECENT_CLAIM_LIMIT = 96
+_RECENT_SUBJECT_LIMIT = 768
 
 
 class _LastIndex:
@@ -58,11 +60,11 @@ class _LastIndex:
     def reuse_ready(self, key, equivalent, *, empty=False):
         with self.lock:
             item = self.slots.get(empty)
-            if item is None or item[0] == key or not item[2].done():
+            if item is None or not item[2].done():
                 return None
         # The proof can open a database snapshot. Avoid holding the cache lock
         # and keep the original key so later checks still use the build epoch.
-        if equivalent(item[0]):
+        if item[0] == key or equivalent(item[0]):
             return item[2].result()
         return None
 
@@ -122,7 +124,7 @@ def _current_source_authority(database, head, observed_epoch):
     )
 
 
-def _catalogue(bound, principal, request, stale, *, sessions=False):
+def _catalogue(bound, principal, request, stale, *, sessions=False, allow_preview=False):
     from ..models.native_graph_explorer import NativeGraphPathsRequest
 
     context = admission.record_name_scope(bound, principal)
@@ -199,6 +201,11 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
         empty = not root_subjects
         cached = _retained.reuse_ready(key, equivalent, empty=empty) if key is not None else None
         if cached is None:
+            if allow_preview and support is not None and len(graph.claims) > _RECENT_CLAIM_LIMIT:
+                preview = _recent_preview(bound, principal, request, head, support, roles, query_spec, build, stale)
+                if preview is not None:
+                    return preview
+                allow_preview = False
             cached = _retained.read(key, lambda: build(query_spec), empty=empty)
         (entries, labels), ready_at = cached
         if ready_at < roles_started:
@@ -245,11 +252,81 @@ def _visible_labels(claims, labels, stale):
     return result
 
 
-def read_sessions(request, principal):
-    return read_paths(request, principal, sessions=True)
+def _recent_preview(bound, principal, request, head, support, roles, query, build, stale):
+    world = bound["managed_world_id"]
+    graph = roles[0]
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        documents = dict(conn.execute(
+            """
+            SELECT DISTINCT m.work_object_id::text, m.recap_session
+            FROM content.page_metadata AS m
+            JOIN ingest.current_document_ingest_input AS i ON i.source_id=m.work_object_id
+            WHERE i.world_id=%s AND m.document_class='recap' AND m.recap_session>0
+            ORDER BY m.recap_session DESC, m.work_object_id::text
+            LIMIT 64
+            """,
+            (world,),
+        ).fetchall())
+    recap_claims = (
+        (documents[doc], claim)
+        for claim, links in graph.claims.items()
+        if links and (doc := links[0].endpoint.occurrence.key.document) in documents
+    )
+    candidates = sorted(recap_claims, key=lambda pair: (-pair[0], pair[1]))[:_RECENT_CLAIM_LIMIT]
+    sessions = {claim: session for session, claim in candidates}
+    subjects = set(sessions)
+    subjects.update(link.endpoint.role_object for claim in sessions for link in graph.claims[claim])
+    if not subjects or len(subjects) > _RECENT_SUBJECT_LIMIT:
+        return None
+
+    entries, labels = build(replace(query, root_subjects=frozenset(subjects)))
+    current_graph, relations, types = _roles(bound)
+    if current_graph is not graph:
+        return None
+    view = indexed_paths(graph, entries, world=world, relations=relations)
+    claims = [
+        claim for claim in view["claims"]
+        if claim["id"] in sessions and claim["session"] == sessions[claim["id"]]
+    ]
+    if not claims:
+        return None
+    _attach_reviewed_facets(claims, types)
+    visible = _visible_labels(claims, labels, stale)
+    _assert_current_record_view(bound, principal, head, support, stale)
+    explorer._assert_binding(bound, principal, authorize_after_read=True)
+    return {
+        "schema": "dmb_native_sessions_preview_v1",
+        "scope": InspectionPin(**request.model_dump()).model_dump(mode="json"),
+        "claims": claims,
+        "labels": visible,
+        "groups": [],
+        "related": [],
+    }
 
 
-def read_paths(request, principal, *, sessions=False):
+def _attach_reviewed_facets(claims, types):
+    for claim in claims:
+        facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
+        if facets:
+            claim["reviewed_facets"] = facets
+
+
+def _assert_current_record_view(bound, principal, head, support, stale):
+    latest = admission.record_name_scope(bound, principal)
+    if latest is None or not _matches_record_head(head, latest.head) or (
+        support is not None and _support(bound) != support
+    ):
+        raise stale
+    if not _current_source_authority(latest.database, head, latest.head.source_epoch):
+        raise stale
+
+
+def read_sessions(request, principal, *, allow_preview=False):
+    return read_paths(request, principal, sessions=True, allow_preview=allow_preview)
+
+
+def read_paths(request, principal, *, sessions=False, allow_preview=False):
     explorer._require_gm(principal)
     if isinstance(principal, HostedGuestGraphPrincipal):
         raise explorer.NativeGraphExplorerError(
@@ -266,9 +343,12 @@ def read_paths(request, principal, *, sessions=False):
         raise stale
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
-    pin, entries, record_head, support, labels, roles = _catalogue(
-        bound, principal, request, stale, sessions=sessions,
+    catalogue = _catalogue(
+        bound, principal, request, stale, sessions=sessions, allow_preview=allow_preview,
     )
+    if isinstance(catalogue, dict):
+        return catalogue
+    pin, entries, record_head, support, labels, roles = catalogue
     graph, relations, types = roles
     subjects = {}
     view = indexed_paths(graph, entries, world=bound["managed_world_id"],
@@ -276,20 +356,11 @@ def read_paths(request, principal, *, sessions=False):
     if sessions:
         view["labels"] = _visible_labels(view["claims"], labels, stale)
     view["narrative"] = project_narrative(view["claims"], entries)
-    for claim in view["claims"]:
-        facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
-        if facets:
-            claim["reviewed_facets"] = facets
+    _attach_reviewed_facets(view["claims"], types)
     if record_head is not None:
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         _facets(view, subjects, bound, principal, record_head, stale)
-        latest = admission.record_name_scope(bound, principal)
-        if latest is None or not _matches_record_head(record_head, latest.head) or (
-            support is not None and _support(bound) != support
-        ):
-            raise stale
-        if not _current_source_authority(latest.database, record_head, latest.head.source_epoch):
-            raise stale
+        _assert_current_record_view(bound, principal, record_head, support, stale)
     else:
         head = explorer.native.read_repository().get_head(bound["native_world_id"])
         if head is None or head.head_revision_id != pin.revision_id:
