@@ -11,7 +11,7 @@ from graph_memory.extraction.corpus_reader.role_graph import (
     project,
     reviewable,
 )
-from .role_decisions import lock_binding, replay
+from .role_decisions import lock_binding, replay_at_binding
 from .document_work import _CURRENT_INPUT
 from .processing_operation import PUBLICATION_ORIGINS
 
@@ -107,32 +107,31 @@ def current_graph(conn, *, world, native_world, version, additions=()):
     A receipt proves publication, not ongoing Core visibility. Do not expose
     these indexes to clients or use them to authorize a graph operation.
     """
+    binding = world, native_world, version
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
-        lock_binding(cur, (world, native_world, version))
-        pins, owners, batches, recaps = _snapshot(cur, world, native_world, version, include_recaps=True)
-        edges = tuple(
-            e
-            for doc, campaign, manifest, receipts in batches or []
-            for e in endpoints(
-                world,
-                doc,
-                None if campaign == world else campaign,
-                manifest,
-                receipts,
-                pins,
-                owners,
-            )
+        lock_binding(cur, binding)
+        return graph_at_binding(cur, binding, additions=additions)
+
+
+def graph_at_binding(cur, binding, *, additions=()):
+    """Join current receipts and decisions in the caller's checked snapshot."""
+    world, native_world, version = binding
+    pins, owners, batches, recaps = _snapshot(cur, world, native_world, version, include_recaps=True)
+    edges = tuple(
+        e
+        for doc, campaign, manifest, receipts in batches or []
+        for e in endpoints(
+            world,
+            doc,
+            None if campaign == world else campaign,
+            manifest,
+            receipts,
+            pins,
+            owners,
         )
-        assignments = replay(
-            conn,
-            world=world,
-            native_world=native_world,
-            version=version,
-            current=reviewable(edges),
-            endpoints=edges,
-            additions=additions,
-        )
-        return project(edges, assignments, recaps=recaps)
+    )
+    assignments = replay_at_binding(cur, binding, current=reviewable(edges), endpoints=edges, additions=additions)
+    return project(edges, assignments, recaps=recaps)
 
 
 def evidence_gaps(conn, *, world, native_world, version):
