@@ -86,6 +86,8 @@ def _excerpt(world, origin, work, *, orientation=False):
             heading, text = selected_playable_excerpt(text, PlayableTarget(target.kind, target.id))
             # The excerpt can be complete for one card without covering the Adventure.
             title = f"{title} · selected {target.kind} only"
+            # Keep Markdown intact until the retained-source projection below
+            # has removed navigation links, including automatic links.
             if heading:
                 title += f" · {heading}"
     # Resolve scope on the exact bytes first. Remove product-only locators

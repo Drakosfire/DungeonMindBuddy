@@ -372,7 +372,7 @@ def selected_playable_source_for_read(
 def selected_playable_excerpt(
     committed_markdown: str, target: PlayableTarget,
 ) -> tuple[str, str]:
-    """Return the selected heading and its canonical body from the same parse.
+    """Return the selected inline heading Markdown and its canonical body from the same parse.
 
     Marker attachment and boundaries are structural. Editing serializer limits
     (link shapes, paragraph count, body size) deliberately do not apply here.
@@ -413,7 +413,7 @@ def selected_playable_excerpt(
         if marker.version == "v2" and marker.kind == "choice" and next_marker is not None and next_marker.kind == "option":
             boundary = next_marker.line
             break
-    return _heading_text(tokens, block).strip(), "\n".join(lines[block.end:boundary])
+    return tokens[block.token_index + 1].content, "\n".join(lines[block.end:boundary])
 
 
 def resolve_playable_body_target(

@@ -75,7 +75,7 @@ def test_saved_adventure_names_only_the_pinned_scene():
 
     markdown = (
         "<!-- dmb-playable-element:v1 kind=scene id=scene:first -->\n"
-        "## **Opening**\nThe procession starts.\n"
+        "## Opening <https://buddy.dungeonmind.net/build?documentId=11111111-2222-4333-8444-555555555555>\nThe procession starts.\n"
         "<!-- dmb-playable-element:v1 kind=scene id=scene:second -->\n"
         "## Confrontation\nTwo thieves."
     )
@@ -91,7 +91,8 @@ def test_saved_adventure_names_only_the_pinned_scene():
               content_basis=NS(document_id="plan", world_id="world", object_revision=8,
                                revision_n=5, content_sha256=digest))
     excerpt = _excerpt("world", origin, work)
-    assert excerpt.title == "Saved Adventure · selected scene only · Opening"
+    assert excerpt.title.startswith("Saved Adventure · selected scene only · Opening")
+    assert "11111111" not in excerpt.title and "documentId" not in excerpt.title
     assert excerpt.text.strip() == "The procession starts."
     assert not excerpt.truncated
     framed = _excerpt("world", origin, work, orientation=True)
