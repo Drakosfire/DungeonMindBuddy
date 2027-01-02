@@ -4,18 +4,21 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from psycopg.conninfo import make_conninfo
+
 from dungeonmind.infrastructure.postgres.record_admission import RecordAdmissionSelection
 from dungeonmind.infrastructure.postgres.record_head import read_record_head_if_active
 from dungeonmind.infrastructure.postgres.record_source_catalog import open_record_source_catalog_if_active
 
 from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_descriptors
+from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
 from application_state.ingest import service as ingest
 from application_state.ingest.document_search_work import DocumentSearchWork, complete_document_search_work
 from application_state.source import repository as sources
 from application_state.source.service import get_source_revision_metadata
 from application_state.source.types import SourceRevisionMetadata
 from application_state.unit_of_work import unit_of_work
-from application_state.cli import assert_connection_at_head
 from ..integrations.dungeonmind import native_world_source_admission as pages
 from ..integrations.dungeonmind import native_registry_source as native
 from ..integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
@@ -129,34 +132,35 @@ def _reject_stale_recap_binding(work: DocumentSearchWork, campaign: str, session
 
 def stale_recap_bindings(work_items: list[DocumentSearchWork]) -> list[DocumentSearchWork]:
     """Prove old binding-only work can defer without loading saved text."""
-    by_native_world = defaultdict(list)
+    requests = []
     for work in work_items:
         campaign, session = work.recap_campaign_id, work.recap_session
         if work.binding_recheck and campaign and session:
-            by_native_world[work.native_world_id].append((work, campaign, session))
-    if not by_native_world:
+            key = (work.native_world_id, *_recap_source_key(work, campaign, session))
+            requests.append((work, campaign, session, key))
+    if not requests:
         return []
 
     selected = []
-    with unit_of_work() as conn:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=2)) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        conn.execute("SET LOCAL statement_timeout = '2s'")
+        # This speculative read runs between fresh-save hint checks.
+        conn.execute("SET LOCAL statement_timeout = '750ms'")
         assert_connection_at_head(conn)
-        for native_world, entries in by_native_world.items():
-            keys = [_recap_source_key(work, campaign, session) for work, campaign, session in entries]
-            matches = defaultdict(list)
-            for row in sources.get_source_revision_metadata(
-                conn, bindings=list(dict.fromkeys(keys)), world_id=native_world,
-            ):
-                matches[(row.source_artifact_id, row.content_sha256)].append(row)
-            for (work, campaign, session), key in zip(entries, keys, strict=True):
-                selection = _retained_selection(matches[key], campaign, session)
-                if selection is not None:
-                    run_id = admission.retained_binding_run_id(
-                        world=work.world_id, native_world=native_world, campaign=campaign, session=session,
-                        selection=selection,
-                    )
-                    selected.append((work, campaign, session, run_id))
+        matches = defaultdict(list)
+        for row in sources.get_source_revision_metadata_by_world(
+            conn, bindings=list(dict.fromkeys(key for _, _, _, key in requests)),
+        ):
+            matches[(row.world_id, row.source_artifact_id, row.content_sha256)].append(row)
+        for work, campaign, session, key in requests:
+            selection = _retained_selection(matches[key], campaign, session)
+            if selection is None:
+                continue
+            run_id = admission.retained_binding_run_id(
+                world=work.world_id, native_world=work.native_world_id, campaign=campaign, session=session,
+                selection=selection,
+            )
+            selected.append((work, campaign, session, run_id))
         runs = ingest.read_extraction_runs_by_id(conn, list({item[3] for item in selected}))
     stale = []
     for work, campaign, session, run_id in selected:
