@@ -87,7 +87,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
-                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http"])
+                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -217,8 +217,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         with pytest.raises(ApplicationStateConflictError):
                             creative_recall.verify(conn, rows[-1], pin.model_copy(
                                 update={"reference_sha256": "0"*64}))
-                if case == "http":
-                    _private_trace_reads(app, patch, api, user, rows[-1].turn_id, url, latest)
+                if case in ("http", "http_undo"):
+                    _private_trace_reads(app, patch, api, user, rows[-1].turn_id, url, latest, case)
                 if expected is None:
                     assert "lantern" not in str(payload)
             return current
@@ -264,7 +264,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case == "unrelated":
         question = "Create a desert encounter."
     expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
-    if case == "http":
+    if case in ("http", "http_undo"):
         from types import SimpleNamespace
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -342,7 +342,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
 
 
-def _private_trace_reads(app, patch, api, user, turn_id, url, latest):
+def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
 
@@ -372,6 +372,21 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest):
         user.subject = "other"
         assert [r.status_code for r in reads()] == [404] * 4
         user.subject = "test"
+        if case == "http_undo":
+            corrected = reader.post(url, json=dict(
+                operation="correct", expected=latest["revision_sha256"],
+                replacement=dict(latest["choice"], adopted="blue lantern"),
+            ))
+            assert corrected.status_code == 200
+            assert [r.status_code for r in reads()] == [404] * 4
+            [current] = corrected.json()["choices"]
+            undone = reader.post(url, json=dict(operation="undo", expected=current["revision_sha256"]))
+            assert undone.status_code == 200
+            [restored] = undone.json()["choices"]
+            assert restored["choice"] == latest["choice"]
+            assert restored["revision_sha256"] != latest["revision_sha256"]
+            assert [r.status_code for r in reads()] == [404] * 4
+            return
         forgotten = reader.post(url, json=dict(operation="forget", expected=latest["revision_sha256"]))
         assert forgotten.status_code == 200
         assert [r.status_code for r in reads()] == [404] * 4
