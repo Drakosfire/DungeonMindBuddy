@@ -52,6 +52,13 @@ class RoleGraphReadCache:
         self._last: _RetainedRoles | None = None
         self._empty: _RetainedRoles | None = None
 
+    def retained_digest(self, binding, graph: RoleGraph) -> bytes | None:
+        """Identify a role graph already matched against the caller's App inputs."""
+        for retained in (self._last, self._empty):
+            if retained is not None and retained.binding == binding and retained.graph is graph:
+                return retained.digest
+        return None
+
     def read(self, conn, binding) -> RoleGraph:
         """Read receipts and decisions through the caller's repeatable read snapshot."""
         with conn.cursor(row_factory=tuple_row) as cur:

@@ -1,7 +1,9 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
 from concurrent.futures import Future
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from hashlib import sha256
 from threading import Lock
 from time import monotonic
 
@@ -11,6 +13,7 @@ from application_state.ingest.relation_reviews import read_current_snapshot
 from application_state.ingest.reviewed_facets import current_types
 from application_state.ingest.role_read_cache import RoleGraphReadCache
 from application_state.unit_of_work import unit_of_work
+from pydantic_core import to_json
 from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
 from graph_memory.extraction.corpus_reader.paths import (
     CORPUS_CONTEXT_SCHEMA, admitted_index, indexed_paths, related_pairs,
@@ -34,6 +37,7 @@ from . import native_graph_record_admission as admission
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.infrastructure.postgres.record_facts import RecordFactQuery, read_visible_record_facts
+from dungeonmind.infrastructure.postgres.record_head import RecordHead
 from dungeonmind.infrastructure.postgres.record_source_release import record_source_release_is_current
 
 
@@ -48,6 +52,29 @@ _QUERY = RecordFactQuery(
 _SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
 _RECENT_CLAIM_LIMIT = 96
 _RECENT_SUBJECT_LIMIT = 768
+_MAX_PRESENTATION_BYTES = 8 * 1024 * 1024
+_MAX_PRESENTATION_REVIEWS = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class _ViewProof:
+    head: RecordHead
+    roles_digest: bytes
+    reviews_digest: bytes
+    sessions: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _RetainedView:
+    proof: _ViewProof
+    response: dict
+
+
+@dataclass(slots=True)
+class _AdmittedIndex:
+    entries: tuple
+    labels: dict[str, set[str]] | None = None
+    view: _RetainedView | None = None
 
 
 class _LastIndex:
@@ -137,7 +164,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False, allow_previe
         )
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
-        return pin, admitted_index(assertions), None, None, None, _roles(bound)
+        return pin, _AdmittedIndex(admitted_index(assertions)), None, None, _roles(bound)
     head = context.head
     if sessions:
         request = NativeGraphPathsRequest(
@@ -173,7 +200,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False, allow_previe
         entries = admitted_index(selected.assertions, labels=labels)
         if support is not None and _support(bound) != support:
             raise stale
-        return entries, labels
+        return _AdmittedIndex(entries, labels)
 
     roles_started = monotonic()
     roles = _roles(bound)
@@ -207,7 +234,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False, allow_previe
                     return preview
                 allow_preview = False
             cached = _retained.read(key, lambda: build(query_spec), empty=empty)
-        (entries, labels), ready_at = cached
+        index, ready_at = cached
         if ready_at < roles_started:
             break
         # After waiting for facts, use the current App journal. If a subject
@@ -219,7 +246,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False, allow_previe
             break
     else:
         raise stale
-    return InspectionPin(**request.model_dump()), entries, head, support, labels, roles
+    return InspectionPin(**request.model_dump()), index, head, support, roles
 
 
 def _roles(binding):
@@ -280,11 +307,11 @@ def _recent_preview(bound, principal, request, head, support, roles, query, buil
     if not subjects or len(subjects) > _RECENT_SUBJECT_LIMIT:
         return None
 
-    entries, labels = build(replace(query, root_subjects=frozenset(subjects)))
+    index = build(replace(query, root_subjects=frozenset(subjects)))
     current_graph, relations, types = _roles(bound)
     if current_graph is not graph:
         return None
-    view = indexed_paths(graph, entries, world=world, relations=relations)
+    view = indexed_paths(graph, index.entries, world=world, relations=relations)
     claims = [
         claim for claim in view["claims"]
         if claim["id"] in sessions and claim["session"] == sessions[claim["id"]]
@@ -292,7 +319,7 @@ def _recent_preview(bound, principal, request, head, support, roles, query, buil
     if not claims:
         return None
     _attach_reviewed_facets(claims, types)
-    visible = _visible_labels(claims, labels, stale)
+    visible = _visible_labels(claims, index.labels, stale)
     _assert_current_record_view(bound, principal, head, support, stale)
     explorer._assert_binding(bound, principal, authorize_after_read=True)
     return {
@@ -348,29 +375,59 @@ def read_paths(request, principal, *, sessions=False, allow_preview=False):
     )
     if isinstance(catalogue, dict):
         return catalogue
-    pin, entries, record_head, support, labels, roles = catalogue
+    pin, index, record_head, support, roles = catalogue
     graph, relations, types = roles
+    proof = None
+    if record_head is not None and support is not None:
+        binding = bound["managed_world_id"], bound["native_world_id"], bound["binding_version"]
+        digest = _retained_roles.retained_digest(binding, graph)
+        if digest is not None:
+            reviews = relations.by_claim if relations else {}
+            if sum(map(len, reviews.values())) <= _MAX_PRESENTATION_REVIEWS:
+                reviews_digest = sha256(to_json((sorted(reviews.items()), sorted(types.items())))).digest()
+                proof = _ViewProof(record_head, digest, reviews_digest, sessions)
+    retained = index.view
+    if proof is not None and retained is not None and retained.proof == proof:
+        response = deepcopy(retained.response)
+        _assert_current_record_view(bound, principal, record_head, support, stale)
+        explorer._assert_binding(bound, principal, authorize_after_read=True)
+        return response
+
     subjects = {}
-    view = indexed_paths(graph, entries, world=bound["managed_world_id"],
-                 relations=relations, subjects=subjects)
+    view = indexed_paths(graph, index.entries, world=bound["managed_world_id"],
+                         relations=relations, subjects=subjects)
     if sessions:
-        view["labels"] = _visible_labels(view["claims"], labels, stale)
-    view["narrative"] = project_narrative(view["claims"], entries)
+        view["labels"] = _visible_labels(view["claims"], index.labels, stale)
+    view["narrative"] = project_narrative(view["claims"], index.entries)
     _attach_reviewed_facets(view["claims"], types)
+    complete = False
     if record_head is not None:
-        view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
-        _facets(view, subjects, bound, principal, record_head, stale)
+        view["related"], related_complete = _related(graph, view["claims"], bound, principal, record_head, stale)
+        facets_complete = _facets(view, subjects, bound, principal, record_head, stale)
+        complete = related_complete and facets_complete
+    response = {
+        "schema": "dmb_native_sessions_v1" if sessions else "dmb_native_graph_paths_v1",
+        "scope": pin.model_dump(mode="json"),
+        **view,
+    }
+    candidate = None
+    if proof is not None and complete and view["claims"]:
+        try:
+            if len(to_json(response)) <= _MAX_PRESENTATION_BYTES:
+                candidate = _RetainedView(proof, deepcopy(response))
+        except (TypeError, ValueError):
+            # The ordinary response encoder still owns compatibility.
+            pass
+    if record_head is not None:
         _assert_current_record_view(bound, principal, record_head, support, stale)
     else:
         head = explorer.native.read_repository().get_head(bound["native_world_id"])
         if head is None or head.head_revision_id != pin.revision_id:
             raise stale
     explorer._assert_binding(bound, principal, authorize_after_read=True)
-    return {
-        "schema": "dmb_native_sessions_v1" if sessions else "dmb_native_graph_paths_v1",
-        "scope": pin.model_dump(mode="json"),
-        **view,
-    }
+    if candidate is not None:
+        index.view = candidate
+    return response
 
 
 def _related(graph, claims, bound, principal, head, stale):
@@ -385,10 +442,12 @@ def _related(graph, claims, bound, principal, head, stale):
                 if sessions.setdefault(o.key.document, stamp) != stamp:
                     sessions[o.key.document] = (None, None)
     refs = tuple(sorted(candidate_evidence(graph, set(visible))))
-    if not refs or len(refs) > MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS:
-        return []
+    if not refs:
+        return [], True
+    if len(refs) > MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS:
+        return [], False
     passages = _passages(refs, bound, principal, head, stale)
-    return related_pairs(visible, continuity(graph, passages, sessions))
+    return related_pairs(visible, continuity(graph, passages, sessions)), len(passages) == len(refs)
 
 
 def _passages(refs, bound, principal, head, stale):
@@ -436,9 +495,11 @@ def _facets(view, subjects, bound, principal, head, stale):
     passages = {}
     for i in range(0, min(len(keys), 4 * size), size):
         passages.update(_passages(tuple(keys[i:i + size]), bound, principal, head, stale))
-    if len(passages) < len(keys):
+    complete = len(passages) == len(keys)
+    if not complete:
         view["partial_facets"] = True
     for claim in view["claims"]:
         candidate = subjects.get(claim["id"])
         if candidate and candidate.supported(passages):
             claim["subject_facet"] = (candidate.role, candidate.facet)
+    return complete
