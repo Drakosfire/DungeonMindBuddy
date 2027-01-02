@@ -153,7 +153,7 @@ authority, budget and the actual native tool call before reading anything.
 ### Creative continuity in Make
 
 In a fresh World opening with both Graph Add and document creation, the
-`creative_scope_v3` Make question separates permission to consult the World
+Make source question (identical in `creative_scope_v3` and `creative_scope_v4`) separates permission to consult the World
 from the destination of the reply. A request for prose in chat can still
 depend on an established relationship. A source restriction in the current
 request or admitted history still applies.
@@ -168,13 +168,22 @@ comparisons retain their own separate scope. Replay uses the saved marker.
 Drain older readers before writing marked settlements.
 
 Only a linked Make discussion with an affirmative optional research vote
-records `creative_offer=creative_v1`. Reconstruct the offer from the original
+records a creative offer. The v3 parent selects `creative_v1` and the v4
+parent selects `creative_v2`. Reconstruct the offer from the original
 ballot, including its wording version. The same event supplies the first
 tool description at dispatch, authorization and recovery. The writer can
 answer directly for a self-contained invention. When it asks for a fact,
 use the existing authorized passage path. On the grounded continuation,
 preserve an established detail while suggesting a compatible way to keep
 the creative payoff. A tentative idea leaves a retcon up to the GM.
+
+With `creative_v2`, the writer distinguishes who proposed an idea, what the
+GM adopted and which outcomes someone reported in play. Compare claims
+within the same subject, time and branch before warning about a conflict.
+Only the writer offered a lookup needs to judge whether an outside fact is
+missing. An open page supplies orientation. Its presence alone does not
+connect a fictional scenario to the events on that page. A request to
+compare preparation with actual play can still use both records.
 
 Older ballots retain their original prompt and tool digest. Deploy compatible
 readers before writing the new version. After a new receipt, use forward

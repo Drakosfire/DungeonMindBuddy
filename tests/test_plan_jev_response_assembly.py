@@ -667,3 +667,23 @@ def test_placement_question_omits_competing_answer_instructions():
     assert "authored_excerpt" in compose_response_prompt(plan_discussion=True).instructions
     mixed = compose_response_prompt(task="plan_placement_clarify", rules_instructions="Keep Rules")
     assert "Keep Rules" in mixed.instructions and "single proposal segment" not in mixed.instructions
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_make_replays_the_original_writer_contract(first):
+    from application_state.agent_conversation.response_prompt import (
+        CREATIVE_CONTINUITY, CREATIVE_SOURCE_NEED, CREATIVE_STANDING, CREATIVE_SYNTHESIS,
+        ResponsePrompt, VOICE, creative_response,
+    )
+    base = ResponsePrompt((VOICE,))
+    options = dict(first_offer=first, direct_dialogue=first, answer_schema={})
+    legacy = creative_response(base, version="creative_v1", **options)
+    current = creative_response(base, version="creative_v2", **options)
+    expected = (VOICE, CREATIVE_SYNTHESIS) + (() if first else (CREATIVE_CONTINUITY,))
+    assert legacy.instructions == "\n\n".join(part.text for part in expected)
+    extra = (CREATIVE_STANDING,) + ((CREATIVE_SOURCE_NEED,) if first else ())
+    assert current.components == expected + extra
+    assert current.instructions.startswith(legacy.instructions + "\n\n")
+    assert current.manifest()["instructions_sha256"] != legacy.manifest()["instructions_sha256"]
+    with pytest.raises(ValueError, match="Unrecognized creative offer"):
+        creative_response(base, version="unknown", **options)
