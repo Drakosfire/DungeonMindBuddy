@@ -158,7 +158,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
     </details>
     {more.length>0 && <details className="story-developments">
-      <summary>{count(more.length,"more highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
+      <summary>Inspect {count(more.length,"highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
       <ol>{more.map(id=><li key={id}>
         <small>{unique([claims.get(id)?.standing??"",claims.get(id)?.modality??"",claims.get(id)?.predicate??""]).join(" · ")}</small>
         <p>{names.get(id)}</p>
