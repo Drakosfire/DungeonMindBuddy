@@ -55,3 +55,10 @@
 .story-tracks strong{color:#f7d58e}
 .story-tracks [data-track="1"] strong{color:#a5dfd3}
 .story-tracks button small{font-size:.74rem;line-height:1.3}
+
+.story-reader{border-top:1px solid #4b4a42;padding:0 10px}
+.story-reader>summary{font-weight:600;color:#f5d28f}
+.story-reader li :is(strong,small){display:block;margin-bottom:5px}
+.story-reader li strong{color:#f5d28f}
+.story-reader li button{width:auto;min-height:36px}
+.story-reader .reader-pages{position:sticky;top:0;background:#202629;padding:6px 0;z-index:1}
