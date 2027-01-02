@@ -1787,6 +1787,57 @@ it("replays only the original one-request Page save on hosted Buddy", async () =
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  { method: "authored", kind: "worldbuilding_source", documentClass: "lore", writerOk: true, indexes: true },
+  { method: "legacy", kind: "worldbuilding_source", documentClass: "recap", writerOk: true, indexes: true },
+  { method: "authored", kind: "worldbuilding_source", documentClass: "recap", writerOk: false, indexes: false },
+  { method: "adventure", kind: "plan", documentClass: null, writerOk: true, indexes: false },
+  { method: "legacy", kind: "runbook", documentClass: null, writerOk: true, indexes: false },
+])("checks indexing for $method $documentClass $kind writes only when a search source saved ($writerOk)", async ({
+  method, kind, documentClass, writerOk, indexes,
+}) => {
+  const api = await setup();
+  hostedOrigin();
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    writer_ok: writerOk,
+    committed_record: { kind, document_class: documentClass, world_id: "managed" },
+  }));
+  const dispatch = vi.spyOn(window, "dispatchEvent");
+  const request = { world_id: "managed", document_id: "saved-doc", markdown: "Saved text", expected_revision: 2 };
+  if (method === "authored") {
+    await api.saveAuthoredPage({ ...request, expected_working_copy_revision: 4 });
+  } else if (method === "adventure") {
+    await api.savePlanEditor({ ...request, title: "Adventure" });
+  } else {
+    await api.commitTiptapMarkdownWrite({ ...request, writer_confirm_token: "test-confirmed" });
+  }
+  const documentEvents = dispatch.mock.calls.map(([event]) => event as CustomEvent)
+    .filter(event => event.type === "buddy:document-saved" || event.type === "buddy:search-source-saved");
+  expect(documentEvents.map(event => [event.type, event.detail])).toEqual([
+    ["buddy:document-saved", "saved-doc"],
+    ...(indexes ? [["buddy:search-source-saved", "managed"]] : []),
+  ]);
+});
+
+it("sends one exact Plan editor save through the hosted transport", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-only-fixture");
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("connection lost"));
+  const path = "/api/live/tiptap/markdown-write/plan-save";
+  const body = {world_id: "managed", document_id: "plan", title: "River gate", markdown: "Exact text", expected_revision: 4};
+
+  await expect(api.savePlanEditor(body)).rejects.toThrow("connection lost");
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({
+    method: "POST", body: JSON.stringify(body), credentials: "same-origin", redirect: "error",
+  }));
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path + "?world_id=foreign", {
+    method: "POST", body: JSON.stringify(body),
+  })).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("prepares and commits a hosted Build page containing saved artwork", async () => {
   const api = await setup();
   hostedOrigin();
@@ -2710,4 +2761,23 @@ it.each([false, true])("protects Creative Direction requests (hosted=%s)", async
     if (hosted) expect(headers.has("Authorization")).toBe(false);
     if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "direction-csrf");
   }
+});
+
+it.each([false, true])("protects trace export on the exact GET route (hosted %s)", async hosted => {
+  const api = await setup();
+  if (hosted) hostedOrigin();
+  api.setNativeGraphAccessToken("synthetic-local-token");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const path = "/api/live/agent/worlds/elderwyld/conversation/turns/" + id + "/context-trace/" + id + "/export";
+  await api.authenticatedApiFetch(path, {cache: "no-store"});
+  const init = fetch.mock.calls[0][1];
+  expect(init).toMatchObject({credentials: "same-origin", redirect: "error", cache: "no-store"});
+  expect(new Headers(init?.headers).get("Authorization")).toBe(hosted ? null : "Bearer synthetic-local-token");
+  for (const wrong of [path + "?extra=1", path + "/child", path.replace("/export", "/%65xport")]) {
+    await expect(api.authenticatedApiFetch(wrong)).rejects.toThrow(/exact GET/);
+  }
+  await expect(api.authenticatedApiFetch(path, {method: "POST"})).rejects.toThrow(/exact GET/);
+  await expect(api.authenticatedApiFetch(path, {body: "{}"})).rejects.toThrow(/exact GET/);
+  expect(fetch).toHaveBeenCalledOnce();
 });

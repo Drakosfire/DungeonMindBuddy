@@ -851,16 +851,18 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     # function menu and wire below against the durable grant.
     frames_body = dict(body, tools=[]) if authorization.first_read_offer else body
     if authorization.creative_recall is not None:
-        from .creative_recall import GUIDANCE, direct_work, eligible
+        from .creative_recall import GUIDANCE, direct_work, eligible, guidance
         from .native_statement_input import digest
-        if (not authorization.pi_direct or not eligible(prefix)
-                or GUIDANCE not in body.get("instructions", "").split("\n\n")):
+        if not authorization.pi_direct or not eligible(prefix):
             raise ValueError("Creative reference outside direct discussion")
         # Verify the private component separately. Ordinary work, history and evidence
         # still require their exact frames. The envelope hash covers the original wire.
         first, *rest = frames_body["input"]
         work = strict_json(first["content"])
         reference = work.pop("creative_reference", None)
+        components = body.get("instructions", "").split("\n\n")
+        if guidance(reference)[1] not in components and not (retained_build_proof and GUIDANCE in components):
+            raise ValueError("Missing creative reference guidance")
         if (not reference or digest(reference) != authorization.creative_recall.reference_sha256
                 or not direct_work(work, prefix)):
             raise ValueError("Changed or misplaced creative reference")

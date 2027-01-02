@@ -712,6 +712,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/tiptap/markdown-write/prepare"): access.resolve_hosted_build_page,
             ("POST", "/api/live/tiptap/markdown-write/commit"): access.resolve_hosted_build_page,
             ("POST", "/api/live/tiptap/markdown-write/page-save"): access.resolve_hosted_authored_page_save,
+            ("POST", "/api/live/tiptap/markdown-write/plan-save"): access.resolve_hosted_plan_editor_save,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/prepare"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/confirm"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): access.resolve_hosted_conversation_world,
@@ -4217,6 +4218,70 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
             patch.setattr(content_service.repo, "get_work_revision", transfer_after_read)
             assert hosted.client.request("POST", f"{editor}/commit", json=commit_title).status_code == 403
         assert hosted.client.request("GET", snapshot_path).json()["record"]["title"] == "After"
+
+
+def test_hosted_plan_editor_save_preserves_exact_revisions(hosted, application_state_dsn, monkeypatch):
+    from fastapi import HTTPException
+
+    from application_state.content import service as content
+    from apps.live_control_server.services import tiptap_markdown_write
+
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
+    plan = content.create_world_plan(title="River gate", world_id="managed")
+    document_id = str(plan.work_object_id)
+    original = "# River gate\n\nThe gate is closed.\n"
+    base, first = content.commit_plan(
+        document_id, original, expected_revision=plan.object_revision, expected_world_id="managed",
+    )
+    path = "/api/live/tiptap/markdown-write/plan-save"
+    snapshot = f"/api/live/workspace-documents/{document_id}/snapshot"
+    committed = f"/api/live/workspace-documents/{document_id}/committed-revision"
+    edited = "# River gate\n\nThe gate is open.\n"
+    body = {
+        "world_id": "managed", "document_id": document_id, "title": plan.title,
+        "markdown": edited, "expected_revision": base.object_revision,
+    }
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "world_id": "foreign"}).status_code == 403
+    assert hosted.client.request("POST", path + "?world_id=managed", json=body).status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "expected_revision": base.object_revision + 1}).status_code == 409
+
+    save = hosted.client.request("POST", path, json=body)
+    assert save.status_code == 200, save.text
+    receipt = save.json()
+    assert receipt["registry_revision"] == receipt["committed_revision"] == base.object_revision + 2
+    assert receipt["revision_n"] == first.revision_n + 1
+    readback = hosted.client.request("GET", committed).json()
+    assert (readback["markdown"], readback["work_revision_id"], readback["object_revision"]) == (
+        edited, receipt["work_revision_id"], receipt["committed_revision"],
+    )
+    assert hosted.client.request("POST", path, json=body).status_code == 409
+
+    next_markdown = edited + "\nAn interrupted edit.\n"
+    next_save = {**body, "expected_revision": receipt["committed_revision"], "markdown": next_markdown}
+    prepare = tiptap_markdown_write._prepare_plan_postgres
+    with monkeypatch.context() as transfer:
+        def prepare_then_revoke(**kwargs):
+            prepared = prepare(**kwargs)
+
+            def deny_previous_owner(*_):
+                raise HTTPException(403, detail="World owner changed")
+
+            transfer.setattr(access, "_require_world_owner", deny_previous_owner)
+            return prepared
+
+        transfer.setattr(tiptap_markdown_write, "_prepare_plan_postgres", prepare_then_revoke)
+        denied = hosted.client.request("POST", path, json=next_save)
+        assert denied.status_code == 403, denied.text
+
+    pending = hosted.client.request("GET", snapshot).json()
+    assert pending["loaded_revision"] == receipt["committed_revision"] + 1
+    assert pending["markdown"] == next_markdown
+    assert pending["record"]["content_status"] == "draft"
+    existing_revision = hosted.client.request("GET", committed).json()
+    assert existing_revision["work_revision_id"] == receipt["work_revision_id"]
+    assert existing_revision["markdown"] == edited
+    assert existing_revision["has_divergent_working_copy"]
 
 
 def test_hosted_owner_creates_lists_and_reopens_plan(hosted, application_state_dsn):

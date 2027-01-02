@@ -92,6 +92,7 @@ from live_play.source_bundle import (
 
 from apps.live_control_server.services.tiptap_markdown_write import (
     AuthoredPageSaveRequest,
+    PlanEditorSaveRequest,
     TiptapMarkdownWriteCommitRequest,
     TiptapMarkdownWriteCommitResponse,
     TiptapMarkdownWriteError,
@@ -100,6 +101,7 @@ from apps.live_control_server.services.tiptap_markdown_write import (
     commit_tiptap_markdown_write,
     prepare_tiptap_markdown_write,
     save_authored_page,
+    save_plan_editor,
     has_saved_media_references,
 )
 
@@ -841,6 +843,35 @@ def post_tiptap_markdown_write_commit(
     if request.headers.get("X-Buddy-Verify-Page-Save") == "1":
         response.verified_page_snapshot = _read_back_committed_page(request, response)
     return response.model_dump(mode="json")
+
+
+@router.post(
+    "/tiptap/markdown-write/plan-save",
+    response_model=TiptapMarkdownWriteCommitResponse,
+)
+def post_plan_editor_save(
+    body: PlanEditorSaveRequest, request: Request,
+) -> dict[str, Any]:
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        hosted_world_media_owner,
+        require_hosted_plan_world_context,
+    )
+
+    def authorize_world(world_id: str | None) -> None:
+        require_hosted_plan_world_context(request, world_id, owner_only=True)
+
+    authorize_world(body.world_id)
+    try:
+        media_world = _markdown_media_world(request, body.markdown, body.world_id)
+        receipt = save_plan_editor(
+            root=repo_root(), request=body, authorize_world=authorize_world,
+            media_owner=hosted_world_media_owner(media_world) if media_world else "local_operator",
+        )
+        if media_world:
+            _require_markdown_media_world(request, media_world, body.world_id)
+    except TiptapMarkdownWriteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    return receipt.model_dump(mode="json")
 
 
 @router.post(

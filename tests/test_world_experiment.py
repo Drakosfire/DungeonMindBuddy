@@ -191,3 +191,26 @@ def test_review_stops(monkeypatch):
     reviewer.review_calls = 1
     assert not reviewer._within_limits(ReviewLimits(calls=1))
     assert reviewer._within_limits(ReviewLimits())
+
+
+def test_private_creative_owner_binding():
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from application_state.agent_conversation.service import ConversationAdmission
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal
+    from apps.live_control_server.services.world_experiment import creative_scope
+
+    owner = HostedOwnerGraphPrincipal(subject="hosted_dms:one", role="gm", auth_method="hosted_owner",
+                                      managed_world_id="managed", dms_subject="one")
+    admission = ConversationAdmission("managed", actor_key(owner.subject), "client", None, 1, None, None, None)
+    def scope(principal, receipt=admission):
+        return creative_scope(SimpleNamespace(request=SimpleNamespace(_admission=receipt), native_principal=principal))
+
+    assert scope(owner).branch == "world-lore-v1"
+    assert scope(owner, None) is None
+    assert scope(owner, replace(admission, actor=actor_key("hosted_dms:two"))) is None
+    assert scope(SimpleNamespace(**vars(owner))) is None
+    for change in (dict(managed_world_id="other"), dict(role="player"), dict(dms_subject="two"),
+                   dict(auth_method="hosted_guest")):
+        assert scope(replace(owner, **change)) is None

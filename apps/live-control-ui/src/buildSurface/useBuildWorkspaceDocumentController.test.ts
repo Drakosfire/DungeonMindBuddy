@@ -3,10 +3,11 @@ import {createElement} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,type NavigationScope} from '../guidedTour/Navigation';
 import * as worldSelection from '../selectedWorld/SelectedWorldContext';
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
 import type { NativeWorldSourceAdmissionStatus, WorkspaceDocumentRecord } from "../api/types";
+import { navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { rememberBuildArticle } from "./buildDocumentNavigation";
 import { writeBuildLastCampaignId } from "./buildBareEntryCampaign";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
@@ -155,6 +156,60 @@ describe("useBuildWorkspaceDocumentController", () => {
     await waitFor(() => expect(result.current.listStatus).toBe("ready"));
     act(() => result.current.loadDocuments());
     expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledExactlyOnceWith({worldId:"world"}, undefined);
+  });
+
+  it.each(["", `&documentId=${DOC_B}`])(
+    "leaves Build without a Page or inventory read for the next surface (%s)",
+    async selection => {
+      const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+        kind:"managed", worldId:"world", name:"World", documentId:DOC_A,
+      });
+      onTestFinished(() => selected.mockRestore());
+      const snapshots = vi.mocked(liveApi.getWorkspaceDocumentSnapshot);
+      snapshots.mockImplementation(async id => mockSnapshot(id, {world_id:"world"}));
+      window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+      const {result} = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_A));
+      snapshots.mockClear();
+
+      await act(async () => navigatePrimaryAppHref(`/adventure?world=world${selection}`));
+      expect(window.location.pathname).toBe("/adventure");
+      expect(snapshots).not.toHaveBeenCalled();
+      expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
+
+      await act(async () => navigatePrimaryAppHref(`/build?world=world&documentId=${DOC_B}`));
+      expect(result.current.activeDocumentId).toBe(DOC_B);
+      expect(snapshots).toHaveBeenCalledExactlyOnceWith(DOC_B);
+      expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
+      act(() => result.current.loadDocuments());
+      await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+      expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledExactlyOnceWith({worldId:"world"}, undefined);
+    },
+  );
+
+  it("lets only the current surface commit a late Build history read", async ({onTestFinished}) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind:"managed", worldId:"world", name:"World", documentId:DOC_A,
+    });
+    onTestFinished(() => selected.mockRestore());
+    const snapshots = vi.mocked(liveApi.getWorkspaceDocumentSnapshot);
+    snapshots.mockResolvedValueOnce(mockSnapshot(DOC_A, {world_id:"world"}));
+    window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+    const {result} = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.activeDocumentId).toBe(DOC_A));
+
+    let finish!: () => void;
+    snapshots.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(mockSnapshot(DOC_B, {world_id:"world"}));
+    }));
+    act(() => navigatePrimaryAppHref(`/build?world=world&documentId=${DOC_B}`, {allowBuildTargetChange:true}));
+    expect(snapshots).toHaveBeenLastCalledWith(DOC_B);
+    act(() => navigatePrimaryAppHref("/adventure?world=world"));
+    await act(async () => finish());
+
+    expect(result.current.activeDocumentId).toBe(DOC_A);
+    expect(window.location.pathname).toBe("/adventure");
+    expect(liveApi.listWorkspacePageInventory).not.toHaveBeenCalled();
   });
 
   it("keeps a late inventory response from the previously selected World out of the picker", async ({onTestFinished}) => {

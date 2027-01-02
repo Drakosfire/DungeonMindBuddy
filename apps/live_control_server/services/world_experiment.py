@@ -194,15 +194,26 @@ def creative_access(adapter):
 
 
 def creative_scope(adapter):
-    """One local GM fixture. Never infer campaign or audience from the prompt."""
-    run = getattr(getattr(adapter, "trace", None), "world_experiment", None)
-    if not isinstance(run, _Run) or not run.profile.creative_decisions:
-        return None
+    """Only a verified owner or the explicitly installed local study."""
     from application_state.agent_conversation.service import ConversationAdmission
-
-    admission = adapter.request._admission
-    if not isinstance(admission, ConversationAdmission) or admission.world_id != run.world_id:
-        return None
+    from application_state.agent_conversation.conversation_objective import actor_key
     from application_state.agent_conversation.creative_decisions import decision_scope
+    from .hosted_native_graph_access import HostedOwnerGraphPrincipal
 
+    admission = getattr(getattr(adapter, "request", None), "_admission", None)
+    principal = getattr(adapter, "native_principal", None)
+    if (not isinstance(admission, ConversationAdmission) or getattr(principal, "role", None) != "gm"
+            or actor_key(principal.subject) != admission.actor):
+        return None
+    if isinstance(principal, HostedOwnerGraphPrincipal):
+        if (principal.auth_method != "hosted_owner" or not principal.dms_subject
+                or principal.subject != f"hosted_dms:{principal.dms_subject}"
+                or principal.managed_world_id != admission.world_id):
+            return None
+        return decision_scope(admission.world_id, admission.actor, hosted=True)
+    run = getattr(getattr(adapter, "trace", None), "world_experiment", None)
+    if (not isinstance(run, _Run) or not run.profile.creative_decisions
+            or principal.auth_method not in ("local_operator", "local_session")
+            or admission.world_id != run.world_id):
+        return None
     return decision_scope(run.world_id, admission.actor, hosted=False)

@@ -7,6 +7,7 @@ import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRe
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
 
 export const AUTHORED_PAGE_SAVE_PATH = "/api/live/tiptap/markdown-write/page-save";
+export const PLAN_EDITOR_SAVE_PATH = "/api/live/tiptap/markdown-write/plan-save";
 
 const baseUrl = (import.meta.env.VITE_LIVE_API_BASE_URL as string | undefined) ?? "";
 let nativeGraphAccessToken: string | null = null;
@@ -252,12 +253,14 @@ const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-
 
 const looseEndRecapReviewPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/recaps\/(reviews|setting|reviews\/[1-9][0-9]*\/retry|reviews\/[1-9][0-9]*\/versions\/[1-9][0-9]*\/suggestions\/[1-9][0-9]*)$/;
 
+const traceExportPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversation\/turns\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/context-trace\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/export$/;
+
 const searchPublicationPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/search-publication$/;
 
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
   if (path === AUTHORED_PAGE_SAVE_PATH) return true;
-  if (searchPublicationPath.test(pathname)) return true;
+  if (traceExportPath.test(path) || searchPublicationPath.test(pathname)) return true;
   if (directionPath.test(path) || playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
       || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
       || looseEndRecapReviewPath.test(path)) return true;
@@ -365,7 +368,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     || pathname === "/api/live/threats/query-hydration") return true;
 
   const payload = requestBodyRecord(body);
-  if (/^\/api\/live\/tiptap\/markdown-write\/(prepare|commit)$/.test(pathname)
+  if (/^\/api\/live\/tiptap\/markdown-write\/(prepare|commit|plan-save)$/.test(pathname)
     && typeof payload?.markdown === 'string' && payload.markdown.includes('dmb-media:')) return true;
   return false;
 }
@@ -464,7 +467,7 @@ function isLooseEndHistoryRequest(operation: string, init?: RequestInit): boolea
 
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
-  if (searchPublicationPath.test(path)) return method === "GET" && init?.body == null;
+  if (traceExportPath.test(path) || searchPublicationPath.test(path)) return method === "GET" && init?.body == null;
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
     return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
@@ -546,6 +549,13 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       && typeof body.world_id === "string" && Boolean(body.world_id) && typeof body.markdown === "string"
       && Number.isSafeInteger(body.expected_revision)
       && (body.expected_working_copy_revision === null || Number.isSafeInteger(body.expected_working_copy_revision));
+  }
+  if (path === PLAN_EDITOR_SAVE_PATH) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && typeof body?.document_id === "string" && Boolean(body.document_id)
+      && typeof body.world_id === "string" && Boolean(body.world_id)
+      && typeof body.title === "string" && Boolean(body.title.trim())
+      && typeof body.markdown === "string" && Number.isSafeInteger(body.expected_revision);
   }
   if (path === "/api/live/tiptap/markdown-write/prepare" || path === "/api/live/tiptap/markdown-write/commit") {
     const body = requestBodyRecord(init?.body);
@@ -1487,6 +1497,10 @@ function apiRequestTarget(
       && !creativeDecisionsPath.test(path)) {
     throw new LiveApiError("GM choices require an exact same-origin HTTPS route or loopback.", 0);
   }
+  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/context-trace\/[^/]+\/export(?:\/|$)/i.test(normalizedPath)
+      && (!traceExportPath.test(path) || (init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null)) {
+    throw new LiveApiError("Trace export requires an exact GET route.", 0);
+  }
   const recapReviewFamily = /^\/api\/live\/worlds\/[^/]+\/loose-ends\/recaps(?:\/|$)/.test(normalizedPath);
   if (recapReviewFamily && !isRecapReviewRequest(path, init)) {
     throw new LiveApiError("Recap review requires an exact same-origin route and request.", 0);
@@ -1503,7 +1517,8 @@ function apiRequestTarget(
     || !isNativeManualTransport(path, requestBodyRecord(init?.body)))) {
     throw new LiveApiError("Native manual requests require an exact relative path and matching original packet.", 0);
   }
-  const graphSurface = normalizedPath === AUTHORED_PAGE_SAVE_PATH || manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
+  const graphSurface = normalizedPath === AUTHORED_PAGE_SAVE_PATH || normalizedPath === PLAN_EDITOR_SAVE_PATH
+    || manualNativeFamily || /^\/api\/live\/(?:native-graph-explorer|native-graph-inspection|world-containers)/.test(normalizedPath)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/draft-reply/.test(normalizedPath)
     || normalizedPath.startsWith("/api/live/extract-promote/native-recap-context")
     || normalizedPath.startsWith("/api/live/source-statements/extend-evidence")

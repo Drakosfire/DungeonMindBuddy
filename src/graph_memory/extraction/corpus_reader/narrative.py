@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+from itertools import pairwise
 import json
 import re
 from collections.abc import Mapping
@@ -41,6 +42,16 @@ def words(pattern, value):
 
 def attack(b):
     p = b.verb
+    # A directive can name an attack without the speaker performing it.
+    modality = b.record["modality"].casefold()
+    if modality in {"warning", "instruction", "command", "order", "request"}:
+        return False
+    # In an explicit attack, a negated result need not negate the first act.
+    if modality == "attack" and re.match(
+        r"^(?:hits?|strikes?|shoots?|punches?|attacks?)\s+but\s+", p
+    ):
+        p = p.split()[0]
+        b = Beat(b.claim, b.index, {**b.record, "predicate": p})
     if not b.action_candidate or words(
         r"not (?:to )?attack|begs?|orders?|commands?|directs?|instructs?|holds? (?:bow )?attacks?|"
         r"waiting|prepares?|impede|intercepts?|suggests?|considers?|decides?|plans?|"
@@ -198,7 +209,7 @@ def windows(rows):
             nxt = rows[last + 1]
             if not words(
                 r"abandons? pursuit|continues? battle|ends? (?:storm|battle)|appear to cease|"
-                r"face unresolved|rebukes?|destroys?|end of combat|falls? off|death saving throw",
+                r"face unresolved|rebukes?|end of combat|falls? off|death saving throw",
                 nxt.verb + " " + nxt.record["order"],
             ):
                 break
@@ -213,6 +224,76 @@ def windows(rows):
                     break
                 end += 1
         yield first, last
+
+
+def combat_end(rows, start, last, limit):
+    """Keep a locally supported continuation, allowing one intervening reaction."""
+    for i in range(last + 1, limit):
+        if i - last > 2:
+            break
+        b = rows[i]
+        order = b.record["order"].casefold().strip()
+        if (
+            not b.action_candidate
+            or combat_cue(b)
+            or words(
+                r"afterwards|later|lull|before (?:the )?(?:combat|battle|fight)|(?:next|new|another|following|after|post)[ -](?:the )?(?:combat|battle|fight)",
+                order,
+            )
+            or words(
+                r"decides?|plans?|negotiates?|shops?|rests?|discusses?|leaves?|travels?|attempts? to (?:defeat|destroy)",
+                b.verb,
+            )
+            or b.record["modality"] in {"alternatives", "decision", "warning", "intent"}
+        ):
+            break
+        prev = rows[last]
+        scene = b.record["scene"].strip().casefold()
+        local = b.passage == prev.passage or (
+            scene not in {"", "?", "unknown", "unspecified"}
+            and scene == prev.record["scene"].strip().casefold()
+        )
+        timed = re.fullmatch(
+            r"(?:during (?:the )?|end of (?:the |described )?)?(?:combat|battle|fight)(?: continues| ends| turning| conclusion| cliffhanger)?",
+            order,
+        )
+        target = b.record["target"].strip().casefold()
+        linked = target not in {
+            "",
+            "?",
+            "unknown",
+            "unspecified",
+            "none",
+            "self",
+            "them",
+            "it",
+        } and any(
+            target == prior.record[field].strip().casefold()
+            for prior in rows[max(start, last - 4) : last + 1]
+            for field in ("actor", "target")
+        )
+        blow = words(r"delivers? (?:the )?final (?:killing )?blow", b.verb)
+        outcome = linked and (
+            blow
+            or words(
+                r"^(?:defeats?|defeated|destroys?|incinerates?|fells|knocks? unconscious)",
+                b.verb,
+            )
+        )
+        if not local and not (blow and linked and i == last + 1):
+            break
+        if i > last + 1 and rows[i - 1].passage not in {prev.passage, b.passage}:
+            break
+        if not (timed or outcome) and not (
+            words("defense|healing|damage", b.record["modality"])
+            or words("heals?|manifests?|parries|dodges?|blocks?|shields?", b.verb)
+        ):
+            break
+        if timed or outcome:
+            last = i
+            if words("ends|conclusion|cliffhanger|end of", order):
+                break
+    return last
 
 
 def segment(rows, kind, reason):
@@ -266,6 +347,69 @@ def combine(left, right, lookup):
     )
 
 
+def _scene_transition(left, right):
+    """A second setting inside one passage needs independent timing support."""
+    if left.passage != right.passage:
+        return False
+    a, b = (x.record["scene"].strip().casefold() for x in (left, right))
+    earlier, later = (x.record["order"].strip().casefold() for x in (left, right))
+    if a == b or earlier == later or {a, b} & {"", "?", "unknown", "unspecified"}:
+        return False
+    if re.match(
+        r"^(?:meanwhile|elsewhere|next (?:day|morning|evening|night)|later in the day)\b",
+        later,
+    ):
+        return True
+    if later == "exit":
+        return True
+    if later.startswith("next ") and later[5:] == b:
+        return True
+    motion = words(
+        r"^(?:enters?|reunites?|heads? to|arrives?|leaves?|travels?|returns? to|departs?|approaches?)",
+        right.verb,
+    )
+    if words(r"^(?:early|late) (?:morning|afternoon|evening|night)", later):
+        return motion
+    if not later.startswith("after "):
+        return False
+
+    # Avoid splitting a room from a more specific label for that same room.
+    def terms(label):
+        return set(re.findall(r"\b[a-z]{4,}\b", label))
+
+    if terms(a) & terms(b):
+        return False
+    phase = later[6:].removeprefix("the ")
+    if words(r"^(?:reacts?|responds?|replies|answers?)", right.verb):
+        return False
+    if motion and len(phase.split()) == 1:
+        return True
+    if phase in terms(a) and phase not in {"group", "party", "them", "this", "that"}:
+        return not (earlier.startswith("after ") and phase in terms(earlier))
+    # The activity can also be the named phase in both timing descriptions.
+    return bool(
+        re.fullmatch(r"\w+ (?:entry|visit|meeting|ceremony|journey)", phase)
+        and earlier.startswith(phase.split()[0] + " ")
+    )
+
+
+def _separate_settings(group, lookup):
+    if group["activity"] == "combat":
+        yield group
+        return
+    beats = [lookup[k] for k in group["members"]]
+    cuts = [
+        i
+        for i, (left, right) in enumerate(pairwise(beats), 1)
+        if _scene_transition(left, right)
+    ]
+    if not cuts:
+        yield group
+        return
+    for start, stop in pairwise([0, *cuts, len(beats)]):
+        yield segment(beats[start:stop], None, "scene and timing change")
+
+
 def construct(beats):
     """Input must belong to a single authorized campaign, session and document."""
     rows = sorted(beats, key=lambda b: b.index)
@@ -276,12 +420,17 @@ def construct(beats):
     lookup = {b.claim: b for b in rows}
     groups = []
     fights = dict(windows(rows))
+    limits = dict(pairwise([*fights, len(rows)]))
     start = 0
     while start < len(rows):
         if start in fights:
-            stop = fights[start] + 1
+            stop = combat_end(rows, start, fights[start], limits[start]) + 1
             group = segment(
-                rows[start:stop], "combat", "combat cues and intervening activity"
+                rows[start:stop],
+                "combat",
+                "combat cues and intervening activity"
+                if stop == fights[start] + 1
+                else "combat cues with continuation or outcome",
             )
         else:
             stop = start + 1
@@ -302,7 +451,8 @@ def construct(beats):
             )
         groups.append(group)
         start = stop
-    return groups
+    # Split after joining so a later transition cannot undo an earlier join.
+    return [part for group in groups for part in _separate_settings(group, lookup)]
 
 
 def passage_series(segments, positions):
