@@ -50,12 +50,15 @@ def current_snapshot(
         return graph, _journal(cur, binding, graph, reviews, withdrawals)
 
 
-def read_current_snapshot(conn, *, world, native_world, version):
+def read_current_snapshot(conn, *, world, native_world, version, role_cache=None):
     """Read current roles and relationships inside a read-only repeatable snapshot."""
     binding = world, native_world, version
     with conn.cursor(row_factory=tuple_row) as cur:
         require_active_binding(cur, binding)
-        graph = graph_at_binding(cur, binding)
+        graph = (
+            graph_at_binding(cur, binding) if role_cache is None
+            else role_cache.read(conn, binding)
+        )
         return graph, _journal(cur, binding, graph, (), ())
 
 

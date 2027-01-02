@@ -9,6 +9,7 @@ from application_state.cli import assert_connection_at_head
 from application_state.graph_support import graph_support_generation
 from application_state.ingest.relation_reviews import read_current_snapshot
 from application_state.ingest.reviewed_facets import current_types
+from application_state.ingest.role_read_cache import RoleGraphReadCache
 from application_state.unit_of_work import unit_of_work
 from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
 from graph_memory.extraction.corpus_reader.paths import (
@@ -81,6 +82,7 @@ class _LastIndex:
 
 
 _retained = _LastIndex()
+_retained_roles = RoleGraphReadCache()
 
 
 def _support(bound):
@@ -174,6 +176,7 @@ def _roles(binding):
             world=binding["managed_world_id"],
             native_world=binding["native_world_id"],
             version=binding["binding_version"],
+            role_cache=_retained_roles,
         )
 
         scope = binding["managed_world_id"], binding["native_world_id"], binding["binding_version"]
