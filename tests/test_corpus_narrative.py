@@ -156,6 +156,22 @@ def test_only_shared_proofs_in_campaign_appear_in_chronology():
     assert data["sessions"][1]["links"] == [dict(id="d", now=["c"], earlier=["a"])]
     assert data == project_narrative(reversed(claims), (entries,))
     assert "old" not in str(data)
+    segment = data["sessions"][0]["segments"][0]
+    rotated = [dict(c, id="fresh") if c["id"] == "a" else c for c in claims]
+    fresh = dict(entries, fresh=entries["a"])
+
+    def published():
+        return project_narrative(rotated, (fresh,))["sessions"][0]["segments"][0]
+
+    assert published()["id"] != segment["id"]
+    assert published()["editKey"] == segment["editKey"]
+    record = fresh["fresh"][0][1]["record"]
+    for field in ("target", "modality", "uncertainty", "scene", "order"):
+        original = dict(record)
+        record[field] = "changed"
+        assert published()["editKey"] != segment["editKey"]
+        record.clear()
+        record.update(original)
     entries["a"][0][1]["current"] = ["changed"]
     stale = project_narrative(claims, (entries,))
     assert stale["unplaced"] == 1

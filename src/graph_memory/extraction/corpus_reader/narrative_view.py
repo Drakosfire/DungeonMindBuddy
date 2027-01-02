@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping
 from hashlib import sha256
+import json
 import re
 
 from .narrative import Beat, construct, passage_series, words
@@ -134,6 +135,22 @@ def project_narrative(claims, entries):
                 **_development(b),
             )
         groups = construct(events)
+        # Native IDs rotate on republication. Bind browser edits to the exact
+        # ordered extraction, including passage aliases and qualifications.
+        # This never substitutes for a current claim ID or evidence reference.
+        records = {
+            b.claim: (b.index, dict(b.record), p.get("editorial"), p.get("related"))
+            for b, p in items
+        }
+        for group in groups:
+            members = [records[k] for k in group["members"]]
+            payload = json.dumps(
+                ["scene-edit-v1", campaign, n, doc, members],
+                sort_keys=True,
+                separators=(",", ":"),
+                default=dict,
+            )
+            group["editKey"] = sha256(payload.encode()).hexdigest()
         sessions.append(
             dict(
                 campaign=campaign,
