@@ -381,3 +381,20 @@ it("lets the reader retry interrupted paths in place and stops on denial or a mi
     else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
   }
 });
+
+it("fills an empty summary with one qualified development without displacing a decision",async()=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["First report","He takes it there","They plan to stay","Courier","Parcel"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["0","1","2"].map(id=>({id,session:1,kind:"event",roles:[["3","actor",0],["4","target",0]],
+    standing:"reported",predicate:"carries",modality:id==="2"?"plan":"attempt",category:null,uncertainty:"Delivery unknown"}));
+  const base={actions:[],activity:"scene",activities:[],reason:"shared passage"};
+  const sessions=[{campaign:"east-c1",session:1,source:"s",links:[],
+    segments:[{...base,id:"x",members:["0","1"],highlights:[]},{...base,id:"y",members:["2"],highlights:["2"]}],
+    positions:Object.fromEntries(claims.map(({id},index)=>[id,{line:1,scene:"Road",order:"",index,development:"wording" as const}]))}];
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={vi.fn()}/>);
+  const summary=screen.getByText(/^Recap cue ·/).closest("summary");
+  for(const field of ["He takes it there","Delivery unknown","actor · Courier","predicate · carries","target · Parcel","reported","attempt"])
+    expect(summary).toHaveTextContent(field);
+  expect(summary).not.toHaveTextContent("First report");
+  expect(screen.getAllByText("They plan to stay").some(x=>x.closest("summary"))).toBe(true);
+});
