@@ -10344,7 +10344,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
         assert not authorize(None, query, "other")
         assert query.predicates == {"dnd5e:summary", "dnd5e:name", "dnd5e:associated_with"}
         assert query.root_metadata_schema == "dungeonbuddy.domain_metadata:world_context_v1"
-        assert query.literal_text_predicates == {"dnd5e:name"}
+        assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
         return SimpleNamespace(head=context.head, assertions=())
 
     facts = Mock(side_effect=read)
@@ -10447,11 +10447,14 @@ def test_graph_paths_overlapping_owner_reads_share_work():
         assert first.result() is second.result()
 
 
-def test_graph_sessions_pins_current_owner_projection(hosted, monkeypatch):
+@pytest.mark.parametrize("first", ["paths", "sessions"])
+def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeypatch, first):
     from apps.live_control_server.services import native_graph_paths as service
     from unittest.mock import Mock
 
     body = {"managed_world_id": "managed"}
+    path_body = {**body, "native_world_id": hosted.lane.bound["native_world_id"],
+                 "binding_version": 3, "revision_id": "revision"}
     context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
                               database=None, projection="owner", domain=None, profile=None)
     monkeypatch.setattr(service, "_retained", service._LastIndex())
@@ -10460,12 +10463,27 @@ def test_graph_sessions_pins_current_owner_projection(hosted, monkeypatch):
     monkeypatch.setattr(service, "_roles", roles)
     support = ["start"]
     monkeypatch.setattr(service, "_support", lambda _: support[0])
+    unlisted = SimpleNamespace(
+        subject_entity_id="unlisted", predicate="dnd5e:summary",
+        value=SimpleNamespace(kind="literal", value="Admitted summary outside reviewed claims"),
+        metadata=SimpleNamespace(
+            scope=(), evidence_ref_ids=("proof",), claim_mode="asserted", epistemic_basis="observed",
+            domain_metadata=(SimpleNamespace(
+                schema_term=service.CORPUS_CONTEXT_SCHEMA, payload={"schema": "dmb_corpus_claim_v1"},
+            ),),
+        ),
+    )
 
     def read(database, *, query, authorize, request, **kwargs):
         assert authorize(None, query, request)
-        assert not authorize(None, service._QUERY, request)
-        assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
-        return SimpleNamespace(head=context.head, assertions=())
+        assert not authorize(None, query, "other")
+        if support[0] is None:
+            assert query.literal_text_predicates == {"dnd5e:name"}
+            assert not authorize(None, service._SHARED_QUERY, request)
+        else:
+            assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
+            assert not authorize(None, service._QUERY, request)
+        return SimpleNamespace(head=context.head, assertions=(unlisted,))
 
     facts = Mock(side_effect=read)
     monkeypatch.setattr(service, "read_visible_record_facts", facts)
@@ -10474,12 +10492,23 @@ def test_graph_sessions_pins_current_owner_projection(hosted, monkeypatch):
     assert post("sessions", json=body, origin="https://foreign.example.test").status_code == 403
     assert post("sessions", json={**body, "revision_id":"old"}).status_code in (403, 422)
     facts.assert_not_called()
-    reply = post("sessions", json=body)
-    assert reply.status_code == 200, reply.text
-    assert "no-store" in reply.headers["cache-control"]
-    assert reply.json()["scope"]["revision_id"] == "revision"
-    assert reply.json()["schema"] == "dmb_native_sessions_v1"
-    assert reply.json()["labels"] == {}
+    payloads = {"paths": path_body, "sessions": body}
+    for route in (first, "sessions" if first == "paths" else "paths"):
+        reply = post(route, json=payloads[route])
+        assert reply.status_code == 200, reply.text
+        assert "no-store" in reply.headers["cache-control"]
+        assert reply.json()["scope"]["revision_id"] == "revision"
+        assert "Admitted summary outside reviewed claims" not in reply.text
+        if route == "sessions":
+            assert reply.json()["schema"] == "dmb_native_sessions_v1"
+            assert reply.json()["labels"] == {}
+        else:
+            assert reply.json()["schema"] == "dmb_native_graph_paths_v1"
+            assert "labels" not in reply.json()
+
+    assert facts.call_count == 1 and roles.call_count == 2
+    assert post("sessions", json=body, session="other-session").status_code == 403
+    assert facts.call_count == 1
 
     def revoke(_):
         support[0] = "changed"
@@ -10490,6 +10519,10 @@ def test_graph_sessions_pins_current_owner_projection(hosted, monkeypatch):
     assert facts.call_count == 1
     support[0] = None
     assert post("sessions", json=body).status_code == 409
+    assert facts.call_count == 1
+    roles.side_effect = None
+    assert post("paths", json=path_body).status_code == 200
+    assert facts.call_count == 2
 
 
 def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
