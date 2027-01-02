@@ -291,6 +291,11 @@ def test_comparison_requires_multiple_usable_kinds_in_one_session():
     assert combined.instructions.count("identify the requested subset") == 1
     assert "A private detail" not in combined.instructions
     assert "including the roster" in combined.instructions
+    linked = prompt([plan, dict(plan, kind="review", passages=[dict(text="Session 28")])])
+    assert "in the same group, for an explicit link" in linked.instructions
+    assert "Cite the link when present" in linked.instructions
+    assert "Only if that link is unknown" in linked.instructions
+    assert "Session 28" not in linked.instructions
     assert "An omission" in combined.instructions
     assert "Silence leaves participation unknown" in combined.instructions
     with pytest.raises(ValueError, match="require completed session context"):
@@ -339,3 +344,43 @@ def test_latest_end_tie_uses_distinct_groups_and_preserves_comparison():
     assert "No usable session passage" in gap.instructions
     assert "share the latest end time" in gap.instructions
     assert "session_record_claim" not in gap.instructions
+
+
+def test_session_claim_scope_follows_available_selectors():
+    def instructions(*kinds, mixed=False):
+        choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+        schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+        if mixed:
+            schema = {"properties": {"base_output": {}}, "$defs": {"Base": schema}}
+        return compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                       answer_schema=schema).instructions
+
+    for mixed in (False, True):
+        empty = instructions("discussion", mixed=mixed)
+        pages = instructions("discussion", "native_body_claim", mixed=mixed)
+        play = instructions("discussion", "session_record_claim", mixed=mixed)
+        both = instructions("native_body_claim", "session_record_claim", mixed=mixed)
+        for text in (pages, both):
+            assert "cite facts from native_body_evidence with native_body_claim" in text
+        for text in (empty, play):
+            assert "cite facts from native_body_evidence" not in text
+        for text in (play, both):
+            assert "Never attach a play claim to a plan or roster citation" in text
+            assert "The grouping key is not a session number" in text
+            assert "answer conditionally" in text
+            assert "Do not substitute a conflicting session" in text
+            assert "say when prior use is unknown" in text
+        for text in (empty, pages):
+            assert "play claim" not in text
+            assert "answer conditionally" not in text
+
+
+def test_session_native_and_related_page_claims_use_their_own_selectors():
+    choices = [{"properties": {"kind": {"const": kind}}}
+               for kind in ("native_body_claim", "related_page_claim", "discussion")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    prompt = compose_response_prompt(world_discussion=True, completed_sessions=True,
+                                     recap_pages=True, page_selection=True, answer_schema=schema)
+    assert "cite facts from native_body_evidence with native_body_claim" in prompt.instructions
+    assert "use related_page_claim with one passage_id" in prompt.instructions
+    assert "session_record_claim" not in prompt.instructions

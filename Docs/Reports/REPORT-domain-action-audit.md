@@ -145,6 +145,25 @@ Thirteen gains included four expanded cases and improved recall across surfaces.
 
 After [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/52628930862), signed-in Combat Tracker in the isolated test World showed the original plan, then the prepared roster, then the closing reflection confirming none of those enemies appeared. All three replies survived reload and the closing citation reopened. The workspace had no current encounter. This checks historical follow-up and persistence only. It does not independently confirm the session number or competition with a linked roster.
 
+### Separate play evidence from the plan
+
+[OverMind #643](https://github.com/Drakosfire/DungeonOverMind/pull/643) compared serving `2c142c9bc` with Jev default `535e6ed12` on populated Elderwyld copies. Quick passed 8/8 each. Check passed 14/16 each. The original positions went from 16/16 to 14/16, the expansion from 6/8 to 8/8. Two independent readers scored opposite orders. The serving R11 grounding split earned no credit. X08 used the wrong encounter on serving. Both saved roster journeys passed on both builds.
+
+On the candidate, the R04 writer put a played event in the same claim as an original plan. The corresponding session note reached the writer. Both builds used Jev on that follow-up. On missing/cold the candidate correctly withheld the outcome but described recap coverage in uncited discussion. Both recaps reached the writer as native body evidence. The raw responses already contained these mistakes. Export and reload preserved them. These are observed failures of evidence use, without attribution to the Action provider.
+
+Keep the selected Action and admitted evidence intact. When the schema offers session claims, split the plan from the play account before selecting citations. When it offers native body claims, cite relevant page facts separately from uncertainty. These instructions cannot guarantee semantic support. The prior scores predate the change.
+
+Across 24 positions per build, median/p95 milliseconds to visible text were 23257/24973 → 22395/23345 and to durable reply 23882/25423 → 22856/23896. Both used 116 calls. Input/output tokens were 671028/94060 → 626225/87046. Estimated cost was $0.06618 → $0.06474. Five Check stream bodies matched only prefixes of their exports. Retain private walkthroughs and receipt limitations. Hold release. Serving advanced via #10096 during measurement. The remaining 81 positions per arm were not sent.
+
+### Follow-up on the held session comparison
+
+[Check #645](https://github.com/Drakosfire/DungeonOverMind/pull/645) used the first revision of the session instructions with typed Find and Jev on serving revision `7795f6a07`. Quick passed 8/8 both ways including zero reads on ambiguous Find. Check passed 16/16 on serving and 14/16 on the combined candidate. Both readers independently flagged R01 and R04. Missing/cold now cited preparation and withheld the played outcome. No writes. Release remains held.
+
+* R01 selected the named preparation page on both builds. Both direct reads were unavailable. A local provider-free reproduction selected that same page. The original question produced no passage nomination, while adding terms present in its body produced a passage. Both actual writers had the threats in a separately admitted plan without the requested session number. A resolved request is not proof of that number. Name the plan conditionally and cite it when relevant. Leave the mapping unverified.
+* R04 cited the plan but omitted uncertainty about prior use. Say explicitly when the record leaves use unknown. Keep proposed reuse optional.
+
+Across the 24 matched positions visible median/p95 milliseconds were 22785/24621 → 22792/24383, durable 23135/25317 → 23150/25126. Calls 122 → 123, tokens in/out 738623/101247 → 687199/96932, estimated USD 0.06788 → 0.07081. All five catalog first displays slowed. These observations precede the second revision of the session guidance.
+
 ## Elderwyld evidence
 
 The two isolated Session 32 follow-ups in [registration 377](https://github.com/Drakosfire/DungeonOverMind/pull/377) had the same incoming notes and creation instructions. Each writer received the previous exchange. The difference was what the GM had asked for earlier.
