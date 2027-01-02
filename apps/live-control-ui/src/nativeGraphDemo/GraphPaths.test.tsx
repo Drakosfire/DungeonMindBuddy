@@ -489,3 +489,57 @@ it("only offers manual Sessions retry after interruption",async()=>{
     view.unmount();
   }
 });
+
+it("opens exact recent cards first, then applies a typed search to all Connections", async()=>{
+  const {DirectConnections}=await import("./DirectSessions");
+  const scope={managed_world_id:"managed",native_world_id:"n",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claim=(id:string,role:string):Paths["claims"][number]=>({
+    id,kind:"event",session:1,roles:[[role,"actor",0]],standing:"reported",
+    predicate:"arrives",modality:"completed",category:null,uncertainty:null,
+  });
+  const first=claim("one","scout"), second=claim("two","captain");
+  const readSessions=vi.fn().mockResolvedValueOnce({
+    scope, preview:true, labels:new Map([["one","Recent arrival"],["scout","Scout"]]),
+    paths:{claims:[first],groups:[],related:[]},
+  });
+  let complete!:(result:unknown)=>void;
+  readSessions.mockReturnValueOnce(new Promise(resolve=>{complete=resolve;}));
+  const readGraph=vi.fn();
+  const view=render(<DirectConnections api={{readGraph,readSessions} as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+    world="managed" title="Managed" scope="owner"/>);
+  expect(await screen.findByText("Recent arrival")).toBeVisible();
+  expect(screen.getByRole("button",{name:"Inspect claim ↗"})).toBeEnabled();
+  expect(screen.getByRole("button",{name:"Directory"})).toBeDisabled();
+  fireEvent.change(screen.getByRole("searchbox",{name:"Find connections"}),{target:{value:"captain"}});
+  expect(screen.getByText("Recent arrival")).toBeVisible();
+  complete({
+    scope,labels:new Map([["one","Recent arrival"],["scout","Scout"],["two","Earlier departure"],["captain","Captain"]]),
+    paths:{claims:[first,second],groups:[],related:[],narrative:{sessions:[],unplaced:2}},
+  });
+  expect(await screen.findByText("Earlier departure")).toBeVisible();
+  expect(screen.getByText("1 of 2 statements")).toBeVisible();
+  expect(screen.queryByText("Recent arrival")).toBeNull();
+  expect(screen.getByRole("button",{name:"Directory"})).toBeEnabled();
+  expect(readSessions.mock.calls).toEqual([[expect.any(AbortSignal),true],[expect.any(AbortSignal)]]);
+  expect(readGraph).not.toHaveBeenCalled();
+  view.unmount();
+  expect(readSessions.mock.calls[0][0].aborted).toBe(true);
+});
+
+it.each([504,403])("keeps a recent preview only for a transport failure (%s)",async status=>{
+  const {DirectConnections}=await import("./DirectSessions");
+  const {NativeGraphDemoApiError}=await import("./nativeGraphDemoApi");
+  const readSessions=vi.fn()
+    .mockResolvedValueOnce({preview:true,labels:new Map([["one","Recent arrival"],["actor","Scout"]]),
+      paths:{claims:[{id:"one",kind:"event",session:1,roles:[["actor","actor",0]]}],groups:[],related:[]}})
+    .mockRejectedValueOnce(new NativeGraphDemoApiError("private",status===504?"gateway":"denied",status));
+  render(<DirectConnections api={{readSessions} as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+    world="managed" title="Managed" scope="owner"/>);
+  expect(await screen.findByRole("alert")).toHaveTextContent(status===504?"finish loading":"sign-in");
+  if(status===504){
+    expect(screen.getByText("Recent arrival")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Retry"})).toBeEnabled();
+  }else{
+    expect(screen.queryByText("Recent arrival")).toBeNull();
+  }
+});

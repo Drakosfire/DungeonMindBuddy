@@ -82,9 +82,11 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
 
 // Direct sessions have no editable display. The owner endpoint verifies role edges
 // against admitted facts. Require an exact label set for every visible ID.
-export function validateSessionPaths(value: Record<string, unknown>, labels: Map<string,string>) {
+export function validateSessionPaths(value: Record<string, unknown>, labels: Map<string,string>, preview=false) {
   const paths=checkPaths(value, new Set(labels.keys()));
-  if (!paths?.narrative || labels.size!==paths.claims.reduce((n,c)=>n+1+c.roles.length,0)) return null;
+  if (!paths || (!preview && !paths.narrative) || (preview && (
+    !paths.claims.length || paths.claims.length>96 || paths.groups.length || paths.related.length || paths.narrative
+  )) || labels.size!==paths.claims.reduce((n,c)=>n+1+c.roles.length,0)) return null;
   return paths;
 }
 
