@@ -10339,6 +10339,8 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
 
 def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
+    from dataclasses import replace
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
     from unittest.mock import Mock
 
     monkeypatch.setattr(service, "_retained", service._LastIndex())
@@ -10347,8 +10349,10 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     bound = hosted.lane.bound
     body = dict(managed_world_id="managed", native_world_id=bound["native_world_id"],
                 binding_version=3, revision_id="revision")
-    context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
-                              database=None, projection="owner", domain=None, profile=None)
+    initial_head = RecordHead(bound["native_world_id"], "revision", "schema", None, None, 1)
+    context = SimpleNamespace(head=initial_head, database=object(), projection="owner", domain=None, profile=None)
+    proof = Mock(return_value=False)
+    monkeypatch.setattr(service, "record_source_release_is_current", proof)
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
     monkeypatch.setattr(service.inspection, "presentation_records", Mock(side_effect=AssertionError))
     roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
@@ -10385,19 +10389,40 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     assert facts.call_count == 2
 
     def change_source(_):
-        context.head = SimpleNamespace(revision_id="revision", source_epoch=2)
+        context.head = replace(initial_head, source_epoch=2)
         return SimpleNamespace(claims={}), None, {}
 
     roles.side_effect = change_source
+    proof.assert_not_called()
     assert hosted.client.post("paths", json=body).status_code == 409
+    proof.assert_called_once_with(context.database, space_id=initial_head.space_id, acquired_epoch=1)
+
+    proof.return_value = True
+    context.head = initial_head
+    assert hosted.client.post("paths", json=body).json() == response.json()
+
+    def change_revision(_):
+        context.head = replace(initial_head, revision_id="new", source_epoch=2)
+        return SimpleNamespace(claims={}), None, {}
+
+    context.head = initial_head
+    proof.reset_mock()
+    roles.side_effect = change_revision
+    assert hosted.client.post("paths", json=body).status_code == 409
+    proof.assert_not_called()
 
 
 def test_graph_paths_only_open_pinned_spans(monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
+    from dataclasses import replace
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
     from types import SimpleNamespace as NS
+    from unittest.mock import Mock
 
-    head = NS(space_id="world", revision_id="revision", source_epoch=4)
-    context = NS(head=head, domain="domain")
+    head = RecordHead("world", "revision", "schema", None, None, 4)
+    context = NS(head=head, domain="domain", database=object())
+    proof = Mock(return_value=False)
+    monkeypatch.setattr(service, "record_source_release_is_current", proof)
     keys = ("first", "missing", "other")
     catalog = NS(source_authority_epoch=4, sources=[
         NS(origin=NS(object_id="document"), evidence_ref_ids=keys),
@@ -10420,9 +10445,21 @@ def test_graph_paths_only_open_pinned_spans(monkeypatch):
     assert service._passages(keys, {}, None, head, ValueError()) == {
         "first": service.Passage("document", "A"),
     }
+    context.head = replace(head, source_epoch=5)
     catalog.source_authority_epoch = 5
     with pytest.raises(ValueError):
         service._passages(keys, {}, None, head, ValueError())
+    proof.assert_called_once_with(context.database, space_id="world", acquired_epoch=4)
+    proof.return_value = True
+    assert service._passages(keys, {}, None, head, ValueError()) == {
+        "first": service.Passage("document", "A"),
+    }
+
+    catalog.source_authority_epoch = 4
+    proof.reset_mock()
+    with pytest.raises(ValueError):
+        service._passages(keys, {}, None, head, ValueError())
+    proof.assert_not_called()
 
 
 def test_graph_paths_index_rechecks_authority_and_expires(monkeypatch):
