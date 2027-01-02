@@ -1045,6 +1045,81 @@ def test_exact_current_page_ranges(tmp_path, monkeypatch, application_state_dsn,
         current_page_passages(original, selected_source=selected)
 
 
+@pytest.mark.parametrize(("during_fact_read", "unrelated"), [(True, True), (False, True), (False, False)])
+def test_connections_release_during_source_publication(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, during_fact_read, unrelated,
+):
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.models.native_graph_explorer import NativeGraphPathsRequest
+    from apps.live_control_server.services import native_graph_paths as paths
+    from apps.live_control_server.services.page_search_backfill import reconcile_page_search
+    from apps.live_control_server.services.world_container_registry import create_world_container
+
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
+    selected, _ = _committed_source(tmp_path, provisioned=True)
+    other, _ = _committed_source(
+        tmp_path, world=create_world_container(name="Separate Connections Test World"),
+        provisioned=True, markdown="A separate ledger awaits indexing.",
+    )
+    assert selected.world_id != other.world_id
+    principal = NativeGraphPrincipal(role="gm", subject="local_operator", auth_method="local_operator")
+
+    def reconcile(world):
+        assert not reconcile_page_search(
+            tmp_path, world_id=world.world_id, authorize_world=lambda _: None,
+        ).pending
+
+    reconcile(selected)
+    source = prepare_native_source_context(managed_world_id=selected.world_id, principal=principal)
+    revision = source.access.revision_id
+    with unit_of_work() as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET binding_version = binding_version + 1, status = 'active',
+                   validated_at = clock_timestamp(), validated_head_revision_id = %s,
+                   initialization_revision_id = %s
+               WHERE world_id = %s""",
+            (revision, revision, selected.world_id),
+        )
+    bound, _ = paths.explorer._authorized_binding(selected.world_id, principal)
+    pinned = paths.admission.record_name_scope(bound, principal).head
+    request = NativeGraphPathsRequest(
+        managed_world_id=selected.world_id, native_world_id=bound["native_world_id"],
+        binding_version=bound["binding_version"], revision_id=pinned.revision_id,
+    )
+    control = paths.read_paths(request, principal)
+    if unrelated:
+        changed = other
+    else:
+        changed, _ = _committed_source(
+            tmp_path, world=selected, provisioned=True, markdown="A new source in the selected World.",
+        )
+
+    entered = False
+    attribute = "read_visible_record_facts" if during_fact_read else "_roles"
+    original = getattr(paths, attribute)
+
+    def publish_during_read(*args, **kwargs):
+        nonlocal entered
+        assert not entered
+        entered = True
+        reconcile(changed)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(paths, "_retained", paths._LastIndex())
+    monkeypatch.setattr(paths, attribute, publish_during_read)
+    if unrelated:
+        assert paths.read_paths(request, principal) == control
+    else:
+        with pytest.raises(paths.explorer.NativeGraphExplorerError, match="Refresh the graph") as error:
+            paths.read_paths(request, principal)
+        assert error.value.status == 409
+    assert entered
+    latest = paths.admission.record_name_scope(bound, principal).head
+    assert latest.source_epoch > pinned.source_epoch
+    assert (latest.revision_id == pinned.revision_id) is unrelated
+
+
 def test_conversation_recap_before_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn):
     from application_state.agent_conversation import document_creation, document_destination
     from application_state.errors import ApplicationStateConflictError
