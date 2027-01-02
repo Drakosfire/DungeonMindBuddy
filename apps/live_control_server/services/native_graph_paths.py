@@ -43,6 +43,7 @@ _QUERY = RecordFactQuery(
     root_metadata_schema=CORPUS_CONTEXT_SCHEMA,
     literal_text_predicates=frozenset({"dnd5e:name"}),
 )
+_SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
 
 
 class _LastIndex:
@@ -100,27 +101,27 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
         return pin, admitted_index(assertions), None, None, None
-    query_spec = _QUERY
     if sessions:
         request = NativeGraphPathsRequest(
             managed_world_id=request.managed_world_id, native_world_id=bound["native_world_id"],
             binding_version=bound["binding_version"], revision_id=context.head.revision_id,
         )
-        query_spec = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
     if context.head.revision_id != request.revision_id:
         raise stale
-
-    def authorize(_conn, query, projection):
-        explorer._assert_binding(bound, principal, authorize_after_read=True)
-        return query == query_spec and projection == context.projection
 
     support = _support(bound)
     if sessions and support is None:
         raise stale
     key = None if support is None else (
         principal, request.managed_world_id, request.native_world_id, request.binding_version,
-        context.head, context.projection, support, sessions,
+        context.head, context.projection, support,
     )
+    # A reusable index covers labels for both readers at the same authority pin.
+    query_spec = _SHARED_QUERY if key is not None else _QUERY
+
+    def authorize(_conn, query, projection):
+        explorer._assert_binding(bound, principal, authorize_after_read=True)
+        return query == query_spec and projection == context.projection
 
     def build():
         try:
@@ -135,7 +136,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
             raise stale from exc
         if selected.head != context.head:
             raise stale
-        labels = {} if sessions else None
+        labels = {} if key is not None else None
         entries = admitted_index(selected.assertions, labels=labels)
         if support is not None and _support(bound) != support:
             raise stale
