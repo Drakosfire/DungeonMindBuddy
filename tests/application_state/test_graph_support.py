@@ -64,6 +64,29 @@ def test_binding_and_missing_tokens_fail_closed(catalog):
         assert graph_support_generation("hill", "native:hill", 3) is None
 
 
+def test_purge_claim_disqualifies_recap_support_before_generations_change(catalog):
+    from apps.live_control_server.services.native_graph_paths import _support
+    from tests.application_state.test_purge_journal import _insert
+
+    def bound(world):
+        return {"managed_world_id": world, "native_world_id": f"native:{world}", "binding_version": 3}
+
+    original = _read()
+    other = _read("hill")
+    assert _support(bound("harbor")) == original
+    with psycopg.connect(catalog) as writer:
+        _insert(writer, "harbor", "native:harbor", target_kind="world")
+        assert _support(bound("harbor")) == original
+        writer.commit()
+        assert writer.execute(
+            "SELECT cleaned_at, receipt FROM workspace.purge_operation WHERE world_id='harbor'",
+        ).fetchone() == (None, None)
+
+    assert _read() == original
+    assert _support(bound("harbor")) is None
+    assert _support(bound("hill")) == other
+
+
 @pytest.mark.parametrize("failure", ["denied", "malformed"])
 def test_optional_support_read_failure_retains_the_binding(catalog, monkeypatch, failure):
     read_binding = service._read_world_binding
