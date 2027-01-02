@@ -1,3 +1,4 @@
+import { handoffPhrase } from "./handoff";
 import {useMemo, useState} from "react";
 import type {NativeGraph} from "./nativeGraphDemoApi";
 import type {Paths,Claim} from "./graphPaths";
@@ -31,6 +32,14 @@ export function directory(graph:NativeGraph,paths:Paths){
   }
   const entries=new Map<string,Entry>();
   for(const c of paths.claims){
+    const phrase=handoffPhrase(c);
+    if(phrase && names.has(c.id)){
+      const chapter=chapters.get(c.id);
+      entries.set(c.id,{id:c.id,names:new Set([phrase]),types:new Set(["item"]),claims:new Set([c]),
+        roles:new Set(["Handoff wording · Current ownership unspecified"]),example:names.get(c.id)!,
+        appearances:new Set(chapter?[chapter.key]:[]),sources:new Set(chapter?[chapter.campaign]:[]),
+        scene:chapter?c.id:undefined});
+    }
     for(const [id,role] of c.roles){
       const name=names.get(id)?.trim();
       if(!name||name==="?")continue;
