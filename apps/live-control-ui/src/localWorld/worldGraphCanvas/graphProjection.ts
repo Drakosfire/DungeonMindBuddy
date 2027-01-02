@@ -276,10 +276,26 @@ export function createGraphFallbackPositions(
   // A short phrase needs 40 units plus endpoint padding. Taper the extra
   // clearance as connected graphs grow, keeping large overviews compact.
   const edgeGap = 4 + Math.min(60, Math.max(0, 32 - connected.length) * 3);
+  function overlapsBucket(point: Point, r: number, nearby: Bucket | undefined, neighbors?: readonly Id[]): boolean {
+    if (!nearby?.bubbles.length) return false;
+    // An enclosing rectangle and the largest occupied radius can only
+    // overestimate this bucket's collision reach.
+    const dx = Math.max(nearby.minX - point.x, 0, point.x - nearby.maxX);
+    const dy = Math.max(nearby.minY - point.y, 0, point.y - nearby.maxY);
+    const bound = r + nearby.maxRadius + (neighbors ? edgeGap : 4);
+    if (dx * dx + dy * dy >= bound * bound) return false;
+    for (const other of nearby.bubbles) {
+      const gap = neighbors?.includes(other.id) ? edgeGap : 4;
+      if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + gap) ** 2 - 1e-7) return true;
+    }
+    return false;
+  }
   function available(point: Point, r: number, adjacent?: readonly Id[]): boolean {
     if (point.x < 0 || point.y < 0 || point.x > MAX_GRAPH_COORDINATE || point.y > MAX_GRAPH_COORDINATE) return false;
-    // Only buckets reachable by the two radii and their separation gap can collide.
+    // Dense placements often collide within their own cell.
     const neighbors = edgeGap > 4 ? adjacent : undefined;
+    const center = key(Math.floor(point.x / cell), Math.floor(point.y / cell));
+    if (overlapsBucket(point, r, buckets[center], neighbors)) return false;
     const reach = r + maximumOccupiedRadius + (neighbors ? edgeGap : 4);
     const minX = Math.floor(Math.max(0, point.x - reach) / cell);
     const maxX = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.x + reach) / cell);
@@ -287,18 +303,8 @@ export function createGraphFallbackPositions(
     const maxY = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.y + reach) / cell);
     for (let x = minX; x <= maxX; x += 1) {
       for (let y = minY; y <= maxY; y += 1) {
-        const nearby = buckets[key(x, y)];
-        if (!nearby?.bubbles.length) continue;
-        // An enclosing rectangle and the largest occupied radius can only
-        // overestimate this bucket's collision reach.
-        const dx = Math.max(nearby.minX - point.x, 0, point.x - nearby.maxX);
-        const dy = Math.max(nearby.minY - point.y, 0, point.y - nearby.maxY);
-        const bound = r + nearby.maxRadius + (neighbors ? edgeGap : 4);
-        if (dx * dx + dy * dy >= bound * bound) continue;
-        for (const other of nearby.bubbles) {
-          const gap = neighbors?.includes(other.id) ? edgeGap : 4;
-          if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + gap) ** 2 - 1e-7) return false;
-        }
+        const cellKey = key(x, y);
+        if (cellKey !== center && overlapsBucket(point, r, buckets[cellKey], neighbors)) return false;
       }
     }
     return true;
