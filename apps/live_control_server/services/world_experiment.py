@@ -41,6 +41,7 @@ class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True, hide_input_in_errors=True)
 
     version: Literal["world_experiment_v1"]
+    creative_decisions: bool = Field(default=False, exclude_if=lambda value: not value)
     writer_voice: str = Field(default=VOICE.text, min_length=1, max_length=4096)
 
     review: ReviewLimits | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -176,3 +177,18 @@ def stage_settings(trace):
 def review_limits(trace):
     profile = stage_settings(trace)
     return profile.review if profile and profile.review else ReviewLimits()
+
+
+def creative_scope(adapter):
+    """One local GM fixture. Never infer campaign or audience from the prompt."""
+    run = getattr(getattr(adapter, "trace", None), "world_experiment", None)
+    if not isinstance(run, _Run) or not run.profile.creative_decisions:
+        return None
+    from application_state.agent_conversation.creative_decisions import Scope
+    from application_state.agent_conversation.service import ConversationAdmission
+
+    admission = adapter.request._admission
+    if not isinstance(admission, ConversationAdmission) or admission.world_id != run.world_id:
+        return None
+    return Scope(world=run.world_id, actor=admission.actor, campaign=None,
+                 branch="local-world-lore-v1", audience="gm")

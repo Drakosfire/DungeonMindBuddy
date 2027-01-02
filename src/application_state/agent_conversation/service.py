@@ -1653,10 +1653,11 @@ class AgentConversationService:
 
     def accept_and_claim_fresh_world_turn(
         self, submission: TurnSubmission, *, lease_seconds: int,
+        creative_origin: tuple[ConversationAdmission, Scope] | None = None,
     ) -> TurnReadModel | FreshWorldTurnClaim:
         """Claim only the World opening inserted by this transaction."""
         _validate_turn_claim_lease(lease_seconds)
-        return self._accept_turn(submission, fresh_world_lease_seconds=lease_seconds)
+        return self._accept_turn(submission, fresh_world_lease_seconds=lease_seconds, creative_origin=creative_origin)
 
     def _accept_turn(
         self, submission: TurnSubmission, *,
@@ -6447,10 +6448,11 @@ class AgentConversationService:
             pending_current_access=authorize_current_access)
 
     def complete_native_base_turn(self, result: TurnResult, *, output_proof,
-                                  expected_rules_revision: int, work_proof=None) -> Turn:
+                                  expected_rules_revision: int, work_proof=None, decision_scope=None) -> Turn:
         """Accept a captured native answer and close its unused Rules scope atomically."""
         return self._complete_turn(result, prepared_recovery=False,
-            native_output_proof=output_proof, expected_rules_revision=expected_rules_revision,native_work_proof=work_proof)
+            native_output_proof=output_proof, expected_rules_revision=expected_rules_revision,
+            native_work_proof=work_proof, decision_scope=decision_scope)
 
     def complete_build_graph_reference_turn(self, *, world_id, conversation_id, turn_id,
                                             expected_revision, provider_attempt_id, decision,
@@ -6848,7 +6850,7 @@ class AgentConversationService:
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
                        pending_current_access=None, revision_authority=None, objective_transition=None,
-                       journal_outcome=None, atomic_command=None, subject=None) -> Turn:
+                       journal_outcome=None, atomic_command=None, subject=None, decision_scope=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
@@ -7096,6 +7098,9 @@ class AgentConversationService:
                     definition=conversation_variant.definition.model_dump(mode="json"),
                     base_locator=bases[0].locator.model_dump(mode="json"),
                 )
+            if decision_scope is not None and native_output_verified and native_output_proof is not None:
+                from .creative_capture import record
+                record(conn, updated, decision_scope, native_output_proof)
             if action is not None:
                 actions.finish_authoring_result(conn,action,authoring_proposal,updated)
         return updated

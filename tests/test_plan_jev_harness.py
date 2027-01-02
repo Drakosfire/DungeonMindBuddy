@@ -1407,7 +1407,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False, direction_trace=None):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False, direction_trace=None, creative_answer=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = lineup_pin is not None
     domain = "remember" if memory or lineup or draft_choice in ("find", "list") else "imagine"
@@ -2168,6 +2168,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
                                         limitations=list(writer_limitations),
                                         requested_detail_gaps=[dict(question_phrase=phrase) for phrase in writer_gaps]))
+            if creative_answer is not None:
+                self.text = json.dumps(creative_answer(json.loads(req.content), json.loads(self.text)))
             if first_read == "prose":
                 from application_state.agent_conversation.first_read import tools
                 self.expected_tools = tools()
@@ -5172,3 +5174,103 @@ def test_direction_in_actual_world_writer(application_state_dsn, monkeypatch, tm
     assert packet["instructions"].count(text) == int(enabled)
     assert text not in str(packet["input"])
     assert str(document.revision.work_revision_id) not in str(packet)
+
+
+@pytest.mark.parametrize("surface,condition", [("workspace", "normal"), ("build", "normal"),
+    ("workspace", "out_of_range"), ("workspace", "unavailable"), ("build", "changed_page"),
+    ("workspace", "unbound"), ("workspace", "uncertain"), ("workspace", "nul"),
+    ("build", "no_origin"), ("build", "recap")])
+def test_local_creative_decision_capture(application_state_dsn, monkeypatch, tmp_path, request, surface, condition):
+    """Script the provider only. Real Pi, HTTP, admitted history and App commits."""
+    import asyncio
+    from uuid import uuid4
+    import psycopg
+    from application_state.agent_conversation.creative_writer import FORMAT, BASE, GUIDANCE
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    origin = None
+    if surface == "build" and condition != "no_origin":
+        from tests.page_fixtures import create_page_fixture, save_page
+        from hashlib import sha256
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Harbor",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        body = "The harbor has two piers."
+        document_id = page.document_id
+        if condition == "recap":
+            from application_state.content import pages
+            document_id = str(uuid4())
+            pages.create_page(document_id=document_id, world_id="managed", title="Port visit",
+                campaign_id="east", require_processing_intent=True,
+                metadata=pages.PageMetadata(document_class="recap", recap_campaign_id="east", recap_session=1))
+        saved = save_page(tmp_path, document_id, body)
+        origin = dict(work=dict(kind="build", object_id=str(document_id),
+            expected_revision=saved.revision, expected_content_sha256=sha256(body.encode()).hexdigest()))
+    profile = dict(version="world_experiment_v1", creative_decisions=True)
+    scripted = dict(kind="discussion", text="")
+    if condition == "unbound":
+        # Simulate a pre-feature opening. Historical authorship is unknown.
+        from application_state.agent_conversation import creative_store
+        original = creative_store._pin_origin
+        def skip_first(conn, admission, scope, turn_id):
+            if len(scripted["text"]) and scripted["text"] == questions[0][1]:
+                return
+            original(conn, admission, scope, turn_id)
+        monkeypatch.setattr(creative_store, "_pin_origin", skip_first)
+    if condition == "unavailable":
+        from application_state.agent_conversation import creative_store
+        def conflict(*_):
+            raise ValueError("Selection is unavailable")
+        monkeypatch.setattr(creative_store, "save", conflict)
+    questions = [
+        ("What could decorate the pier?", "A kite or a lantern.", None),
+        ("Keep the second. No kite. Leave its maker open.", "A lantern.", "adopt"),
+        ("Actually, a silver lantern.", "Silver it is.", "correct"),
+        ("Drop the lantern idea.", "Understood.", "withdraw"),
+    ]
+    def answer(body, response):
+        work, _, query = [json.loads(row["content"]) for row in body["input"]]
+        i = len(work["dialogue_reference"]) // 2
+        question, _, operation = questions[i]
+        assert query == {"user_question": question}
+        assert body["text"]["format"]["name"] == (FORMAT if i else BASE)
+        assert (GUIDANCE in body["instructions"]) == bool(i)
+        if i:
+            choice = dict(adopted="silver lantern" if i==2 else "lantern", rejected=["kite"], unresolved=["maker"])
+            if condition == "nul":
+                choice["adopted"] += "\x00"
+            response["creative_decision"] = dict(operation=operation, offer_exchange=6 if condition=="out_of_range" else 0,
+                                                 choice=None if i==3 else choice)
+            if condition=="uncertain":
+                response["creative_decision"] = None
+        return response
+
+    def inspect(service, world, capture_pointer, post, wire, **_):
+        for i, (message, reply, _) in enumerate(questions):
+            if i == 1 and condition == "changed_page":
+                save_page(tmp_path, page.document_id, "The harbor has three piers.")
+            scripted["text"] = reply
+            key = str(uuid4())
+            response = asyncio.run(post(stream=True, overrides=dict(
+                client_thread_id=key, turn_id=key, conversation_baseline=capture_pointer(), message=message)))
+            assert response.status_code == 200, response.text[-600:]
+            rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
+            assert len(rows) == len(wire.calls) == i + 1
+            assert rows[-1].assistant_text == reply
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute("SELECT count(*) FROM agent.creative_origin").fetchone()[0] == i+1-(condition=="unbound")
+                current = conn.execute("SELECT turn_id, payload FROM agent.creative_revision WHERE NOT superseded").fetchall()
+                if i==0 or condition not in ("normal", "no_origin"):
+                    assert current == []
+                    if i:
+                        return
+                else:
+                    assert len(current) == 1 and current[0][0] == rows[-1].turn_id
+                    assert [r["turn"] for r in current[0][1]["sources"]] == [str(t.turn_id) for t in rows]
+                    assert current[0][1]["choice"] == (None if i==3 else dict(
+                        adopted="silver lantern" if i==2 else "lantern", rejected=["kite"], unresolved=["maker"]))
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+        retry_probe=inspect, experiment=(profile, [], None), creative_answer=answer, writer_segments=[scripted],
+        saved_origin=origin, real_saved_page=origin is not None)

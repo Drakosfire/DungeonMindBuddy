@@ -1,0 +1,156 @@
+"""Bind a direct answer's private GM choice after ordinary completion verification."""
+
+import logging
+from uuid import UUID
+
+from psycopg import DataError, IntegrityError
+from application_state.errors import (
+    ApplicationStateConflictError,
+    ApplicationStateNotFoundError,
+)
+
+from . import creative_store as store, repository
+from .creative_decisions import Adoption, Scope, adopt
+from .creative_writer import FORMAT, split
+from .dialogue_projection import completed_pair, dialogue_messages, prior_base
+from .native_statement_input import digest
+from .source_writer_output import strict_json
+from .statement_access import DialogueAccess
+
+
+def authorized_pair(conn, scope, turn):
+    """Local proof limited to direct workspace or verified World lore discussion."""
+    from .native_evidence_view import direct_selection
+    from .native_execution import NativeWorldActionV1, SurfaceNativeExecutionV1
+
+    envelope, prior, card = prior_base(turn)
+    execution = getattr(prior, "graph_context_execution", None)
+    if (
+        envelope.world_id != scope.world
+        or card is not None
+        or not isinstance(execution, SurfaceNativeExecutionV1)
+        or type(execution.policy.action) is not NativeWorldActionV1
+        or not direct_selection(execution)
+    ):
+        return None
+    intent = execution.policy.action.intent
+    if (
+        intent.authored_references
+        or intent.working_text
+        or intent.pending_scene
+        or intent.saved_lineup
+        or intent.client_work_state != "none"
+        or intent.surface_id not in ("build", "workspace")
+    ):
+        return None
+    origin = intent.origin_work
+    if origin is not None:
+        work = origin.work
+        if (
+            intent.surface_id != "build"
+            or work.kind != "build"
+            or origin.text_selection
+            or not conn.execute(
+                """
+            SELECT 1 FROM content.work_object w JOIN content.page_metadata p USING (work_object_id)
+            JOIN content.work_revision r ON r.work_revision_id=w.current_revision_id AND r.work_object_id=w.work_object_id
+            WHERE w.work_object_id=%s AND w.world_id=%s AND w.kind='worldbuilding_source'
+              AND w.status='active' AND (w.campaign_id IS NULL OR w.campaign_id=w.world_id)
+              AND p.document_class='lore' AND p.recap_campaign_id IS NULL AND p.recap_session IS NULL
+              AND w.object_revision=%s AND r.content_sha256=%s
+        """,
+                (
+                    UUID(work.object_id),
+                    scope.world,
+                    work.expected_revision,
+                    work.expected_content_sha256,
+                ),
+            ).fetchone()
+        ):
+            return None
+    return completed_pair(turn)
+
+
+def record(conn, turn, scope: Scope, proof):
+    """Only called inside the locked completion after verifying the real provider reply."""
+    try:
+        with conn.transaction():
+            _record(conn, turn, scope, proof)
+    except (
+        ValueError,
+        DataError,
+        IntegrityError,
+        ApplicationStateConflictError,
+        ApplicationStateNotFoundError,
+    ):
+        # Roll back only the optional memory change. Never log private selection text.
+        logging.getLogger(__name__).warning(
+            "Creative decision unavailable at completion"
+        )
+
+
+def _record(conn, turn, scope, proof):
+    body = strict_json(proof.prepared_request_json)
+    if body.get("text", {}).get("format", {}).get("name") != FORMAT:
+        return
+    messages = strict_json(body["input"][0]["content"])["dialogue_reference"]
+    _, proposal = split(
+        strict_json(proof.raw_output_json), messages=messages, format_name=FORMAT
+    )
+    if proposal is None:
+        return
+    access = DialogueAccess()
+    pairs, _, _ = repository.opening_pairs(
+        conn,
+        scope.world,
+        turn.conversation_id,
+        before_sequence=turn.sequence,
+        access=access,
+    )
+    if access.inputs or list(dialogue_messages(pairs)) != messages:
+        return
+
+    def authorize(scope, row):
+        return authorized_pair(conn, scope, row)
+
+    # The producer saw every pair. Do not extract from a mixed-owner thread
+    # even when its chosen exchange would be eligible on its own.
+    if any("turn_id" not in pair for pair in pairs):
+        return
+    offers = tuple(
+        store.source(conn, scope, UUID(pair["turn_id"]), authorize) for pair in pairs
+    )
+    gm = store.source(conn, scope, turn.turn_id, authorize)
+    if not all(offers) or not gm:
+        return
+    offer = offers[proposal.offer_exchange]
+    rows = conn.execute(
+        """
+        SELECT adoption_id, superseded FROM agent.creative_revision
+        WHERE world_id=%s AND offer_id=%s
+    """,
+        (scope.world, offer.turn),
+    ).fetchall()
+    if isinstance(proposal.change, Adoption):
+        if rows:
+            return
+        store.save(conn, scope, adopt(offers, gm, proposal.change), authorize)
+        return
+    heads = [ident for ident, superseded in rows if not superseded]
+    if len(heads) != 1:
+        return
+    head = store.current(conn, scope, heads[0], authorize)
+    if head is None or head.sources[0] != offer:
+        return
+    visible = {s.turn for s in offers}
+    if any(s.turn not in visible for s in head.sources):
+        return
+    store.change(
+        conn,
+        scope,
+        heads[0],
+        authorize,
+        expected=digest(head),
+        turn_id=turn.turn_id,
+        revision=proposal.change,
+    )

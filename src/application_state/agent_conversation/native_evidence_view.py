@@ -59,12 +59,16 @@ def _empty_world_evidence(question):
 
 
 def _direct_discussion(work, execution):
-    from .native_retrieval import NativeRetrievalSelectedV1
-
     if (execution.policy.action.surface_id != "world"
             or set(work) - {"page_context"} != {"requested_work", "dialogue_reference"}
             or work["requested_work"] != "discuss"):
         return False
+    return direct_selection(execution)
+
+
+def direct_selection(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+
     selections = [event for event in execution.events if isinstance(event, NativeRetrievalSelectedV1)]
     if len(selections) != 1 or type(selections[0]) is not NativeRetrievalSelectedV1:
         return False

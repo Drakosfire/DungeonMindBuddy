@@ -2655,6 +2655,7 @@ class _PolicyExecutionAdapter:
                 self.trace.phase(operation) if self.trace is not None else nullcontext(),
                 measure_storage(operation),
             ):
+                from .world_experiment import creative_scope
                 accepted = _accept_world_turn(
                     self.service, self.request, world_id=self.world_id,
                     provenance=provenance, submitted_intent=self.submitted_intent,
@@ -2663,6 +2664,7 @@ class _PolicyExecutionAdapter:
                     play_context_receipt=play_receipt,
                     expected_conversation_id=self.expected_conversation_id,
                     claim_fresh_world=claim_fresh_world,
+                    decision_scope=creative_scope(self) if claim_fresh_world else None,
                 )
             if isinstance(accepted, FreshWorldTurnClaim):
                 claim, opening_checkpoint = accepted.receipt, accepted.checkpoint
@@ -7606,6 +7608,7 @@ def _accept_world_turn(
     play_context_receipt: PlayRunTurnContextReceiptV2 | None = None,
     expected_conversation_id: UUID | None = None,
     claim_fresh_world: bool = False,
+    decision_scope=None,
 ) -> Turn | FreshWorldTurnClaim:
     governed = isinstance(submitted_intent, GovernedTurnIntent)
     if governed and graph_context_receipt is None:
@@ -7640,7 +7643,9 @@ def _accept_world_turn(
         )
         try:
             if claim_fresh_world:
-                return service.accept_and_claim_fresh_world_turn(submission, lease_seconds=120)
+                origin = (request._admission, decision_scope) if decision_scope is not None else None
+                return service.accept_and_claim_fresh_world_turn(submission, lease_seconds=120,
+                    **({"creative_origin": origin} if origin else {}))
             if isinstance(submitted_intent, BuildGraphIntentV1) and submitted_intent.retry_of is not None:
                 return service.accept_turn(submission, build_retry_capability=request.build_write_capability)
             return service.accept_turn(submission)

@@ -696,6 +696,11 @@ class PlanJevWriter:
                     self.work_frame | self.provider_work,
                     build_local=receipt.work_context.surface_id == "build",
                     format_version=format_version, execution=turn.graph_context_execution)
+            if direct_dialogue and self.provider_work.get("dialogue_reference"):
+                from .world_experiment import creative_scope
+                from application_state.agent_conversation.creative_writer import answer_format
+                if creative_scope(adapter) is not None:
+                    self.output_format = answer_format(self.output_format, self.provider_work["dialogue_reference"])
             # Discussion ends with current evidence rather than prior assistant
             # prose. Keep the exact frames; authoring keeps its current draft last.
             frames=((self.provider_work,rule_frame,self.provider_frame)

@@ -69,7 +69,10 @@ def answer_format(base: dict, messages: list) -> dict:
             required=["operation", "offer_exchange", "choice"],
             properties=dict(
                 operation=dict(type="string", enum=operations),
-                offer_exchange=dict(type="integer", minimum=0, maximum=count - 1),
+                # Check range in split. A stale reference must not reject the whole reply.
+                offer_exchange=dict(
+                    type="integer", description=f"Index from 0 through {count - 1}."
+                ),
                 choice=choice,
             ),
         )
