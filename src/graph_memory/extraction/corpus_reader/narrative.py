@@ -42,6 +42,16 @@ def words(pattern, value):
 
 def attack(b):
     p = b.verb
+    # A directive can name an attack without the speaker performing it.
+    modality = b.record["modality"].casefold()
+    if modality in {"warning", "instruction", "command", "order", "request"}:
+        return False
+    # In an explicit attack, a negated result need not negate the first act.
+    if modality == "attack" and re.match(
+        r"^(?:hits?|strikes?|shoots?|punches?|attacks?)\s+but\s+", p
+    ):
+        p = p.split()[0]
+        b = Beat(b.claim, b.index, {**b.record, "predicate": p})
     if not b.action_candidate or words(
         r"not (?:to )?attack|begs?|orders?|commands?|directs?|instructs?|holds? (?:bow )?attacks?|"
         r"waiting|prepares?|impede|intercepts?|suggests?|considers?|decides?|plans?|"
