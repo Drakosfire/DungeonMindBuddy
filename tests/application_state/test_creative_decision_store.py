@@ -226,3 +226,52 @@ def test_no_backfill_of_an_unpinned_accepted_turn(application_state_dsn):
         with pytest.raises(ValueError, match="original Send"):
             store._pin_origin(conn, later, GM, turn.turn_id)
         assert not conn.execute("SELECT 1 FROM agent.creative_origin").fetchall()
+
+
+def test_library_rechecks_earlier_heads(application_state_dsn):
+    from application_state.agent_conversation.creative_decisions import Exclusion
+
+    dsn = application_state_dsn
+    service = AgentConversationService()
+    chat = new(service)
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        decisions = []
+        for idea in ("kite", "silver lantern"):
+            offer = send(dsn, service, chat, "Decorations?", idea)
+            gm = send(dsn, service, chat, "Use that", "Agreed")
+            choice = Choice(adopted=idea, rejected=(), unresolved=())
+            decision = adopt((offer,), gm, Adoption(offer_exchange=0, choice=choice))
+            store.save(conn, GM, decision, allow)
+            decisions.append(decision)
+        avoid = send(dsn, service, chat, "No lantern at the market", "Understood")
+        exclusion = Exclusion(scene="market square", avoid="lantern")
+        head = store.change(
+            conn,
+            GM,
+            gm.turn,
+            allow,
+            expected=digest(decision),
+            turn_id=avoid.turn,
+            revision=Revision(operation="exclude", replacement=exclusion),
+        )
+        older = decisions[0]
+        assert [e.choice for e in entries(conn, GM, allow)] == [exclusion, older.choice]
+        forget = send(dsn, service, chat, "Forget that exclusion", "Done")
+
+        def revoke_during_read(scope, turn):
+            if turn.turn_id == older.sources[0].turn:
+                with psycopg.connect(dsn) as concurrent:
+                    store.change(
+                        concurrent,
+                        GM,
+                        gm.turn,
+                        allow,
+                        expected=digest(head),
+                        turn_id=forget.turn,
+                        revision=Revision(operation="withdraw", replacement=None),
+                    )
+            return allow(scope, turn)
+
+        assert [e.choice for e in entries(conn, GM, revoke_during_read)] == [
+            older.choice
+        ]

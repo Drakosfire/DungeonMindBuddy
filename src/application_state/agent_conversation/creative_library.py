@@ -55,10 +55,34 @@ def entries(conn, scope: Scope, authorize: Authorize) -> tuple[Entry, ...]:
                 adopted_at=adopted_at,
                 revised_at=revised_at,
                 origins=tuple(
-                    Origin(conversation=s.conversation, turn=s.turn, sequence=s.sequence)
+                    Origin(
+                        conversation=s.conversation, turn=s.turn, sequence=s.sequence
+                    )
                     for s in decision.sources
                 ),
                 choice=decision.choice,
             )
         )
-    return tuple(visible)
+    if not visible:
+        return ()
+    # A later authorization may race withdrawal or trash of an earlier row.
+    # Take a single final snapshot of all head and source lifetimes.
+    active = dict(
+        conn.execute(
+            """
+        SELECT t.turn_id, r.turn_id IS NOT NULL
+        FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
+        LEFT JOIN agent.creative_revision r ON r.turn_id=t.turn_id
+          AND r.world_id=t.world_id AND NOT r.superseded
+        WHERE t.world_id=%s AND t.turn_id=ANY(%s) AND t.status='completed'
+          AND c.status IN ('active','archived')
+        """,
+            (scope.world, [o.turn for item in visible for o in item.origins]),
+        ).fetchall()
+    )
+    return tuple(
+        item
+        for item in visible
+        if active.get(item.origins[-1].turn)
+        and all(o.turn in active for o in item.origins)
+    )
