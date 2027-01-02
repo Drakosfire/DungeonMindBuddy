@@ -253,12 +253,14 @@ const looseEndHistoryPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-
 
 const looseEndRecapReviewPath = /^\/api\/live\/worlds\/[a-z][a-z0-9_-]{0,62}\/loose-ends\/recaps\/(reviews|setting|reviews\/[1-9][0-9]*\/retry|reviews\/[1-9][0-9]*\/versions\/[1-9][0-9]*\/suggestions\/[1-9][0-9]*)$/;
 
+const traceExportPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversation\/turns\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/context-trace\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/export$/;
+
 const searchPublicationPath = /^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/search-publication$/;
 
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
   if (path === AUTHORED_PAGE_SAVE_PATH) return true;
-  if (searchPublicationPath.test(pathname)) return true;
+  if (traceExportPath.test(path) || searchPublicationPath.test(pathname)) return true;
   if (directionPath.test(path) || playersPath.test(pathname) || looseEndsPath.test(path) || looseEndScenePinsPath.test(path)
       || looseEndHistoryPath.test(path) || looseEndOpportunitiesPath.test(path)
       || looseEndRecapReviewPath.test(path)) return true;
@@ -465,7 +467,7 @@ function isLooseEndHistoryRequest(operation: string, init?: RequestInit): boolea
 
 function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const method = (init?.method ?? "GET").toUpperCase();
-  if (searchPublicationPath.test(path)) return method === "GET" && init?.body == null;
+  if (traceExportPath.test(path) || searchPublicationPath.test(path)) return method === "GET" && init?.body == null;
   const [base] = path.split("?", 1);
   if (base === "/api/live/workspace-documents/pages/cited-recap") {
     return method === "GET" && init?.body == null && /^\?world_id=[a-z0-9_-]+&source=srev%3A[a-f0-9]{64}&digest=[a-f0-9]{64}$/.test(path.slice(base.length));
@@ -1494,6 +1496,10 @@ function apiRequestTarget(
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/creative-decisions(?:\/|$)/i.test(normalizedPath)
       && !creativeDecisionsPath.test(path)) {
     throw new LiveApiError("GM choices require an exact same-origin HTTPS route or loopback.", 0);
+  }
+  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/context-trace\/[^/]+\/export(?:\/|$)/i.test(normalizedPath)
+      && (!traceExportPath.test(path) || (init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null)) {
+    throw new LiveApiError("Trace export requires an exact GET route.", 0);
   }
   const recapReviewFamily = /^\/api\/live\/worlds\/[^/]+\/loose-ends\/recaps(?:\/|$)/.test(normalizedPath);
   if (recapReviewFamily && !isRecapReviewRequest(path, init)) {
