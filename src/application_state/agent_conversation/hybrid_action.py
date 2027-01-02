@@ -94,6 +94,10 @@ def menu(request):
 
 
 def body(request, *, historical=True):
+    return _body(request, historical=historical, shared_guidance=False)
+
+
+def _body(request, *, historical, shared_guidance):
     criteria = menu(request)
     if "read_source" not in criteria or request.state["surface"] != "world":
         raise ValueError("Missing Remember read menu")
@@ -143,16 +147,23 @@ def body(request, *, historical=True):
                 obj(dict(action=dict(type="string", enum=labels), **fields))
             )
     if historical:
+        lens = obj(dict(
+            campaign_id=dict(type="string", pattern=r"^\S(.*\S)?$"),
+            boundary=dict(type="string", enum=["before", "through"]),
+            session=dict(type="integer", minimum=1),
+        ))
+        if not shared_guidance:
+            lens["description"] = (
+                "Only for a historical perspective with an exact campaign ID and a session boundary. "
+                "Copy the ID literally. Before excludes the session. Through includes it. "
+                "Use an ordinary read for a single recap or current facts."
+            )
         branches.append(obj(dict(
             action=dict(type="string", enum=["read_source"]),
             document_title=dict(type="string", enum=[""]),
             subject=dict(type="string"),
             question=dict(type="string", pattern=r"\S"),
-            recap_memory=obj(dict(
-                campaign_id=dict(type="string", pattern=r"^\S(.*\S)?$"),
-                boundary=dict(type="string", enum=["before", "through"]),
-                session=dict(type="integer", minimum=1),
-            )),
+            recap_memory=lens,
         )))
     schema = obj(dict(selection=dict(anyOf=branches)))
     instructions = (
@@ -163,7 +174,8 @@ def body(request, *, historical=True):
         "Terms are alternative literal substrings. Honor corrections, preserve requested targets and spelling variants of one name. "
         "Never guess aliases or merge distinct possible referents. Use [] for unresolved Find or unfiltered List. "
     )
-    if historical:
+    if historical and shared_guidance:
+        # Reconstruct the earlier offer only for retained provider records.
         instructions += (
             "Use read_source with recap_memory only for a historical perspective when the user "
             "specifies both an exact campaign ID and a session boundary. Copy the ID literally. "
@@ -204,6 +216,17 @@ def body(request, *, historical=True):
         ),
     )
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def verify_body(request, captured: bytes) -> bool:
+    """Validate the exact retained offer and return whether it included a recap lens."""
+    if captured == body(request):
+        return True
+    if captured == body(request, historical=False):
+        return False
+    if captured == _body(request, historical=True, shared_guidance=True):
+        return True
+    raise ValueError("Changed Flash request")
 
 
 def eligible(parent, link):
@@ -249,11 +272,9 @@ class FlashResult(BaseModel):
         }
 
     def validate_menu(self, request, *, captured=None):
-        if captured is not None and captured != body(request) and (
-            captured != body(request, historical=False)
-            or (self.choice.target and self.choice.target.recap_memory)
-        ):
-            raise ValueError("Changed Flash request")
+        if captured is not None and not verify_body(request, captured):
+            if self.choice.target and self.choice.target.recap_memory:
+                raise ValueError("Changed Flash request")
         if decode(self.transport) != self:
             raise ValueError("Changed Flash response")
         resolve(self.raw, menu(request))

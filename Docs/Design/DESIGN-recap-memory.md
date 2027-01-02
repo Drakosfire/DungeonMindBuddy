@@ -25,3 +25,8 @@ search. Writer evidence and citation reconstruction exclude retained reads.
 The current conversation remains visible as conversation. This scope applies
 to fresh source lookup, not to everything a person or model has ever seen.
 Use an isolated, fresh conversation to evaluate a historical reconstruction.
+
+The historical scope instructions belong to the typed recap_memory field on
+read_source. The shared Remember instructions and ordinary action schemas
+stay identical when the historical option is added. Replay checks the exact
+recorded offer, including whether a historical read was available.
