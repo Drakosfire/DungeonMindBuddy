@@ -8,6 +8,7 @@ import "./Story.css";
 
 interface Props {
   scope?:string;
+  changeFocus?(id:string|null):void;
   graph:NativeGraph; paths:Paths; initial:string|null; inspect(id:string):void;
 }
 const campaignName=(id:string)=>id.replace(/^.*-c(\d+)$/i,"Campaign $1");
@@ -15,7 +16,7 @@ const count=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
 const unique=(values:string[])=>Array.from(new Set(values.filter(v=>v && v!=="?")));
 const chapterKey=(s:Chapter)=>JSON.stringify([s.campaign,s.session,s.source]);
 
-export function Story({graph,paths,initial,inspect,scope}:Props) {
+export function Story({graph,paths,initial,inspect,scope,changeFocus}:Props) {
   const data=paths.narrative!;
   const [query,setQuery]=useState("");
   const [person,focus]=useState<string|null>(()=> {
@@ -54,7 +55,7 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
   const current=filtered.find(s=>chapterKey(s)===choice)??filtered[0];
   const campaigns=unique(filtered.map(s=>s.campaign));
   function clear(){
-    setQuery("");locate("");focus(null);jump("");
+    setQuery("");locate("");focus(null);changeFocus?.(null);jump("");
   }
   function go(id:string){
     const dest=where.get(id);
@@ -69,7 +70,7 @@ export function Story({graph,paths,initial,inspect,scope}:Props) {
       <p>{names.get(id)}</p>
       {c.predicate && c.predicate!=="?" && <small>Predicate · {c.predicate}</small>}
       <div className="story-tools">
-        {c.roles.map(([rid,role])=><button key={rid} onClick={()=>{clear();focus(rid);}}>{role} · {names.get(rid)}</button>)}
+        {c.roles.map(([rid,role])=><button key={rid} onClick={()=>{clear();focus(rid);changeFocus?.(rid);}}>{role} · {names.get(rid)}</button>)}
         <button onClick={()=>inspect(id)}>Inspect claim ↗</button>
       </div>
     </li>;
