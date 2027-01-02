@@ -1,7 +1,7 @@
 import { WorldDirectory } from "./WorldDirectory";
 import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
+import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi } from "./nativeGraphDemoApi";
 import type { Paths } from "./graphPaths";
 import "./GraphPaths.css";
 
@@ -27,6 +27,15 @@ export function GraphPaths({ graph, read, initial, inspect, directoryOpen, story
   </>;
 }
 
+function readFailure(error:unknown){
+  if(error instanceof NativeGraphDemoApiError){
+    if(error.status===401||error.status===403)return "access";
+    if(error.code==="invalid_managed_world_response")return "refresh";
+    if([502,503,504].includes(error.status))return "interrupted";
+  }
+  return error instanceof TypeError?"interrupted":"refresh";
+}
+
 function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, storyOpen, scope }: Props & {dismiss(): void}) {
   const [story, setStory]=useState(Boolean(storyOpen));
   const [directory,showDirectory]=useState(Boolean(directoryOpen));
@@ -39,17 +48,18 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
     setStory(timeline);
   }
   const dialog = useRef<HTMLDialogElement>(null);
-  const [reply, setReply] = useState<{graph: NativeGraph; paths: Paths | null}>();
+  const [attempt,retry]=useState(0);
+  const [reply, setReply] = useState<{graph: NativeGraph; paths: Paths | null; failure?:string}>();
   useEffect(() => {
     const element = dialog.current!;
     if (!element.open) element.showModal();
     const controller = new AbortController();
-    const finish = (paths: Paths | null) => {
-      if (!controller.signal.aborted) setReply({graph, paths});
+    const finish = (paths: Paths | null, failure?:string) => {
+      if (!controller.signal.aborted) setReply({graph, paths, failure});
     };
-    void read(graph, controller.signal).then(finish, () => finish(null));
+    void read(graph, controller.signal).then(finish, error => finish(null,readFailure(error)));
     return () => controller.abort();
-  }, [graph, read]);
+  }, [graph, read, attempt]);
   return <dialog ref={dialog} className="buddy-paths" aria-label="World connections" onClose={dismiss}>
     <header><h2>{directory?"World directory":story?"Chronology":"World connections"}</h2>
       {reply?.paths && !directory && <button onClick={()=>showDirectory(true)}>Directory</button>}
@@ -57,7 +67,14 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
       {reply?.paths?.narrative && (directory||!story) && <button onClick={()=>follow(focus,true)}>Chronology</button>}
       <button type="button" aria-label="Close" title="Close" onClick={() => dialog.current?.close()}>×</button></header>
     {reply?.graph !== graph ? <p role="status">Loading connections…</p> :
-      !reply.paths ? <p role="alert">Connections unavailable. Close this view and refresh the graph.</p> :
+      !reply.paths ? <div role="alert">
+        {reply.failure==="interrupted" ? <>
+          <p>The connection request did not finish. Try loading this view again.</p>
+          <button onClick={()=>{setReply(undefined);retry(n=>n+1);}}>Retry connections</button>
+        </> : reply.failure==="access" ?
+          <p>Connections unavailable. Check your sign-in and access to this world.</p> :
+          <p>Connections unavailable. Close this view and refresh the graph.</p>}
+      </div> :
       directory ? <WorldDirectory findScenes={label=>follow(null,true,label)} initial={focus} graph={graph} paths={reply.paths} follow={follow}/> :
       story && reply.paths.narrative ? <Story initialPlace={sceneLabel} changeFocus={select} scope={scope} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} /> :
       <Browser select={select} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} />}
