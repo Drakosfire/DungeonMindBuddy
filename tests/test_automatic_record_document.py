@@ -1232,6 +1232,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         from application_state.ingest import role_read_cache
         from application_state.ingest.relation_reviews import current_snapshot
         from apps.live_control_server.services import native_graph_paths
+        from apps.live_control_server.services.world_container_registry import create_world_container
         from graph_memory.extraction.corpus_reader.relations import Proof, Review
         from graph_memory.extraction.corpus_reader.role_candidates import RoleCandidate
 
@@ -1248,6 +1249,22 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
                     "binding_version": binding.binding_version}
         cached_graph, checked_relations, _ = _roles(selected)
         assert (cached_graph, checked_relations) == (roles, relations)
+        assert _roles(selected)[0] is cached_graph
+
+        empty_world, _ = _committed_source(
+            tmp_path, world=create_world_container(name="Empty Corpus World"),
+            markdown="A World without corpus claims.\n",
+        )
+        assert empty_world.world_id != space
+        empty_binding = resolve_managed_world_binding(empty_world.world_id)
+        empty_selected = {
+            "managed_world_id": empty_world.world_id,
+            "native_world_id": empty_binding.native_world_id,
+            "binding_version": empty_binding.binding_version,
+        }
+        empty_graph = _roles(empty_selected)[0]
+        assert not empty_graph.claims and not empty_graph.roles
+        assert _roles(empty_selected)[0] is empty_graph
         assert _roles(selected)[0] is cached_graph
         assert snapshot() == snapshot(reviews=[review]) == (roles, relations)
         withdrawal = [("proof", "correction")]

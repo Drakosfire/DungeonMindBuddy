@@ -46,10 +46,11 @@ def _digest_inputs(documents, decisions):
 
 
 class RoleGraphReadCache:
-    """Retain one projection. The caller still checks binding and source authority."""
+    """Retain a populated and an empty projection under their exact App inputs."""
 
     def __init__(self):
         self._last: _RetainedRoles | None = None
+        self._empty: _RetainedRoles | None = None
 
     def read(self, conn, binding) -> RoleGraph:
         """Read receipts and decisions through the caller's repeatable read snapshot."""
@@ -63,9 +64,9 @@ class RoleGraphReadCache:
             len(identifier.encode("utf-8")) + len(payload) for identifier, payload in decision_rows
         )
         digest = _digest_inputs(document_rows, decision_rows) if size <= _MAX_INPUT_BYTES else None
-        last = self._last
-        if last is not None and last.binding == binding and last.digest == digest:
-            return last.graph
+        for retained in (self._last, self._empty):
+            if retained is not None and retained.binding == binding and retained.digest == digest:
+                return retained.graph
 
         documents = tuple(loads(doc) if doc is not None else None for doc in document_rows)
         decisions = ((identifier, loads(payload)) for identifier, payload in decision_rows)
@@ -85,5 +86,9 @@ class RoleGraphReadCache:
                 for candidate in graph.review_candidates.values()
             ) <= _MAX_REVIEW_REFERENCES
         ):
-            self._last = _RetainedRoles(binding, digest, graph)
+            retained = _RetainedRoles(binding, digest, graph)
+            if graph.claims or graph.roles:
+                self._last = retained
+            else:
+                self._empty = retained
         return graph
