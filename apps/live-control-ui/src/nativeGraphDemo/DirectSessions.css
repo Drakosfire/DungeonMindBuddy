@@ -1,0 +1,7 @@
+.buddy-paths.direct-sessions{display:flex;flex-direction:column;gap:12px;margin:12px auto;height:calc(100dvh - 100px);max-width:100%;overflow:auto}
+.direct-sessions header a{color:#f1c66a;text-decoration:underline}
+.direct-sessions h2{overflow-wrap:anywhere}
+.direct-evidence{width:min(740px,94vw);max-height:88dvh;overflow:auto;color:#f5f0e5;background:#171a1c;border:1px solid #655b46;border-radius:14px;overflow-wrap:anywhere}
+.direct-evidence::backdrop{background:#090c10bb}
+.direct-evidence>button{margin-bottom:14px}
+@media(max-height:600px){.direct-sessions .story-scroll{overflow:visible}}

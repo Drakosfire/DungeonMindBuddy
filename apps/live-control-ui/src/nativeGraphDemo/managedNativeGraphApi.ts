@@ -1,4 +1,4 @@
-import { validatePaths } from "./graphPaths";
+import { validatePaths, validateSessionPaths } from "./graphPaths";
 import { advanceDisplay, openDisplay } from "./graphDisplay";
 import { authenticatedApiFetch, getNativeGraphAccessGeneration } from "../api/liveApi";
 import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
@@ -828,6 +828,27 @@ export function createManagedNativeGraphApi(
       const result = await baseApi.readOperation(operationId);
       if (result.status === "committed" && result.graph) registerSnapshot(result.graph, startedGeneration);
       return result;
+    },
+    async readSessions(signal) {
+      const started = generation;
+      const {response,body}=await send(BASE+"/sessions",{
+        method:"POST", headers:{Accept:"application/json","Content-Type":"application/json"},
+        body:JSON.stringify({managed_world_id:managedWorldId}),signal,
+      },started,true);
+      if(signal.aborted || generation!==started || invalidated)throw abortError();
+      if(!response.ok)await throwManagedResponseError(response,body);
+      const invalid=()=>invalidManagedGraph("Sessions do not match the current World.");
+      if(!isRecord(body)||body.schema!=="dmb_native_sessions_v1"||!isInspectionPin(body.scope)
+        ||body.scope.managed_world_id!==managedWorldId||!isRecord(body.labels)||Array.isArray(body.labels)
+        ||(binding && (body.scope.native_world_id!==binding.nativeWorldId || body.scope.binding_version!==binding.bindingVersion)))throw invalid();
+      const labels=new Map<string,string>();
+      for(const [id,label] of Object.entries(body.labels)){
+        if(!id.trim()||!nonEmptyString(label))throw invalid();
+        labels.set(id,label);
+      }
+      const paths=validateSessionPaths(body,labels);
+      if(!paths)throw invalid();
+      return {scope:body.scope,paths,labels};
     },
     async readPaths(graph, signal) {
       const pin = assertCurrentSnapshot(graph);
