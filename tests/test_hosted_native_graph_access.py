@@ -653,6 +653,8 @@ def hosted(monkeypatch, request):
                 for method in ("GET", "PUT")
                 for key in [(method, "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/name")]
             },
+            ("GET", "/api/live/agent/worlds/{world_id}/conversations/creative-decisions"): access.resolve_hosted_conversation_world,
+            ("POST", "/api/live/agent/worlds/{world_id}/conversations/creative-decisions/{adoption_id}"): access.resolve_hosted_conversation_world,
             ("POST", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/undo"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/retry-attempts"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/discussion-retry-input"): access.resolve_hosted_conversation_world,
@@ -10648,3 +10650,20 @@ def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
     for values in [set(), {" "}, {"Scout", "Someone"}]:
         with pytest.raises(ValueError):
             _visible_labels(claims, {**labels, "actor":values}, ValueError())
+
+
+def test_private_creative_library_owner(hosted, application_state_dsn, monkeypatch):
+    from apps.live_control_server.routes import conversation_library as api
+
+    monkeypatch.setattr(api, "_verified_world_id", lambda world: world)
+    path = "/api/live/agent/worlds/managed/conversations/creative-decisions"
+    assert hosted.client.request("GET", path, session=None).status_code == 401
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"choices": []}
+    target = path + "/" + str(uuid4())
+    change = {"expected": "a" * 64, "operation": "forget"}
+    assert hosted.client.request("POST", target, json=change, origin=None).status_code == 403
+    assert hosted.client.request("POST", target, json=change, session="other-session").status_code == 403
+    assert hosted.client.request("POST", target, json=change).status_code == 409

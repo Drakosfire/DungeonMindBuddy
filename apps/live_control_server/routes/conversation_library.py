@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi.responses import JSONResponse
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from application_state.agent_conversation import library
+from application_state.agent_conversation.creative_management import Edit as CreativeEdit
 from application_state.agent_conversation.offer_lineage import BUILD_HISTORY_LIMIT, WORLD_HISTORY_LIMIT
 from application_state.errors import ApplicationStateError
 from application_state.agent_conversation.retry import AuthoringRetryRequiredError
@@ -528,3 +529,65 @@ def delete_conversation(world_id: str, conversation_id: UUID, body: Conversation
     call(finish_conversation_erasure, conversation_id)
     recheck_owner()
     return result
+
+
+def _creative_owner(request: Request, world_id: str):
+    world = world_id
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+    from application_state.agent_conversation.creative_decisions import decision_scope
+
+    _require_signed_in_history(request)
+    if request.query_params:
+        raise HTTPException(422, detail="Unexpected decision selector")
+    principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+    if principal.role != "gm" or principal.auth_method not in ("local_operator", "local_session", "hosted_owner"):
+        raise HTTPException(403, detail="Only the World GM can manage preparation")
+    verified = _verified_world_id(world)
+    if verified != world:
+        raise HTTPException(403, detail="World scope changed")
+    return decision_scope(world, actor_key(principal.subject), hosted=principal.auth_method == "hosted_owner")
+
+
+def _creative_library(request, world, owner, change=None):
+    from application_state.agent_conversation.creative_capture import authorized_pair
+    from application_state.agent_conversation.creative_library import entries
+    from application_state.agent_conversation.creative_management import apply
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        def authorize(scope, row):
+            return authorized_pair(conn, scope, row)
+
+        if change is not None:
+            adoption, edit = change
+            try:
+                apply(conn, owner, adoption, authorize, edit)
+            except ValueError as exc:
+                raise HTTPException(409, detail="This choice changed or is unavailable. Refresh your choices.") from exc
+        items = entries(conn, owner, authorize)
+        if owner != _creative_owner(request, world):
+            raise HTTPException(403, detail="Decision access changed")
+        return JSONResponse({"choices": [item.model_dump(mode="json") for item in items]},
+                            headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/creative-decisions")
+def list_creative_decisions(world_id: str, request: Request):
+    return _creative_library(request, world_id, _creative_owner(request, world_id))
+
+
+async def _creative_edit(request: Request):
+    from apps.live_control_server.services.hosted_auth import request_world_ids
+
+    await request_world_ids(request, collect_body_worlds=False)
+    try:
+        return CreativeEdit.model_validate_json(await request.body())
+    except ValueError as exc:
+        raise HTTPException(422, detail="Invalid preparation change") from exc
+
+
+@router.post("/creative-decisions/{adoption_id}")
+def change_creative_decision(world_id: str, adoption_id: UUID, request: Request,
+                             owner=Depends(_creative_owner), body: CreativeEdit = Depends(_creative_edit)):
+    return _creative_library(request, world_id, owner, (adoption_id, body))

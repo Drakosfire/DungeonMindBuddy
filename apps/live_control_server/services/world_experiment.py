@@ -184,11 +184,11 @@ def creative_scope(adapter):
     run = getattr(getattr(adapter, "trace", None), "world_experiment", None)
     if not isinstance(run, _Run) or not run.profile.creative_decisions:
         return None
-    from application_state.agent_conversation.creative_decisions import Scope
     from application_state.agent_conversation.service import ConversationAdmission
 
     admission = adapter.request._admission
     if not isinstance(admission, ConversationAdmission) or admission.world_id != run.world_id:
         return None
-    return Scope(world=run.world_id, actor=admission.actor, campaign=None,
-                 branch="local-world-lore-v1", audience="gm")
+    from application_state.agent_conversation.creative_decisions import decision_scope
+
+    return decision_scope(run.world_id, admission.actor, hosted=False)

@@ -139,3 +139,9 @@ A direct edit is a GM decision about preparation. It creates no chat turn and gr
 [The editor](../../src/application_state/agent_conversation/creative_management.py) locks the live revision and checks its expected digest before appending the change. Even undoing to identical text produces a fresh digest. The recorded time describes the GM change, never an event in play. [Inspection](../../src/application_state/agent_conversation/creative_library.py) and cold recall use the latest change. The chat extractor cannot overwrite a manually managed choice based on an earlier transcript.
 
 The [migration](../../src/application_state/migrations/versions/20270102_0311_gm_choice_changes.py) adds an empty change list to each revision. It follows the Graph display cache at 0310. Originals keep their existing hashes. Drain older readers before enabling writes. After the first edit use a 0311-aware reader for recovery, since older readers would see the original choice. Preserve the entire App snapshot and verify its fingerprint. This storage change alone enables no UI or hosted capture.
+
+### GM inspection and management API
+
+The conversation library exposes GET `/api/live/agent/worlds/{world_id}/conversations/creative-decisions` and POST on that path plus `/{adoption_id}`. The returned list is private and uncached. Each change supplies the displayed revision hash as `expected` and one operation. Correct and supersede require the full replacement. Undo and forget carry no replacement. A stale or unavailable choice returns 409 without disclosing another user's selection. Re-read before editing again.
+
+The server derives GM identity and the World lore scope independently of request data, checks ownership again inside the transaction and keeps hosted and local choices separate. No guest, campaign or hypothetical branch selector is supported. Hosted capture remains disabled in this slice.
