@@ -1852,12 +1852,18 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if creative_make and first_read and packet["text"]["format"]["name"] != "world_evidence_review":
                 from application_state.agent_conversation.response_prompt import CREATIVE_SYNTHESIS, CREATIVE_CONTINUITY
                 from application_state.agent_conversation.first_read import CREATIVE_DESCRIPTION
+                from application_state.agent_conversation.response_prompt import CREATIVE_STANDING, CREATIVE_SOURCE_NEED
+                assert packet["instructions"].count(CREATIVE_STANDING.text) == 1
+                assert packet["instructions"].count(CREATIVE_SOURCE_NEED.text) == int(not optional_calls)
                 assert packet["instructions"].count(CREATIVE_SYNTHESIS.text) == 1
                 assert packet["instructions"].count(CREATIVE_CONTINUITY.text) == int(bool(optional_calls))
                 if not optional_calls:
                     assert packet["tools"][0]["description"] == CREATIVE_DESCRIPTION
             if creative_make and not first_read:
                 from application_state.agent_conversation.response_prompt import CREATIVE_SYNTHESIS
+                from application_state.agent_conversation.response_prompt import CREATIVE_STANDING, CREATIVE_SOURCE_NEED
+                assert CREATIVE_STANDING.text not in packet["instructions"]
+                assert CREATIVE_SOURCE_NEED.text not in packet["instructions"]
                 assert not packet["tools"] and CREATIVE_SYNTHESIS.text not in packet["instructions"]
             if first_read and not optional_calls:
                 assert [t["name"] for t in packet["tools"]] == ["read_source"]
@@ -4651,7 +4657,7 @@ def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, requ
             message_override="Write a scene about what Névé hid." if mode=="read" else "Invent a complication.")
     execution = turn.graph_context_execution
     opening, = [e for e in execution.events if getattr(e, "creative_offer", None)]
-    assert opening.creative_offer == "creative_v1" and opening.optional_research
+    assert opening.creative_offer == "creative_v2" and opening.optional_research
     assert bool(turn.completion.native_body_citations) == (mode == "read")
     if mode == "read":
         settlement, = [e for e in execution.events if e.kind == "native_play_source_settled_v1"]

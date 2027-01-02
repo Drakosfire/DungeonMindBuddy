@@ -340,11 +340,36 @@ CREATIVE_CONTINUITY = ResponsePromptComponent("continuity", "1",
 )
 
 
-def creative_response(prompt, *, direct_dialogue, answer_schema):
-    """Use the continuity instruction only on the evidence-bearing continuation."""
+CREATIVE_STANDING = ResponsePromptComponent("creative_standing", "1",
+    'Check who established each point and what they actually committed to. In a handoff, follow each idea '
+    'back to the speaker who introduced it. Your earlier narration in response to a request for '
+    'possibilities remains a suggestion even if you repeated it as fact. A GM adopting a plan establishes '
+    'the plan. Only report its outcome as played when the GM or a play record reports that outcome. Carry '
+    'parked notes forward as notes.' "\n"
+    'Before warning the GM, identify two incompatible claims about the same subject in the same '
+    'continuity at the same time. If both can be true, build on them without a correction. Missing '
+    'information leaves room to invent. In an explicit what-if, play the alternate premise straight '
+    'within that branch.'
+)
+CREATIVE_SOURCE_NEED = ResponsePromptComponent("creative_source_need", "1",
+    "Before a lookup, identify the missing fact and why this request depends on it. A conversation "
+    "can have its own fictional events. For a handoff within that fiction, use the speaker history "
+    "even when a saved page is open. Consult a record when the GM connects the task to that record "
+    "or needs an established World detail. Keep a comparison with play separate from the plan."
+)
+
+
+def creative_response(prompt, *, direct_dialogue, answer_schema, version, first_offer):
+    """Reconstruct the instructions from the original Make decision and current writer stage."""
     components = prompt.components + (CREATIVE_SYNTHESIS,)
     if not direct_dialogue and _needs_citation_guidance(answer_schema):
         components += (CREATIVE_CONTINUITY,)
+    if version == "creative_v2":
+        components += (CREATIVE_STANDING,)
+        if first_offer:
+            components += (CREATIVE_SOURCE_NEED,)
+    elif version != "creative_v1":
+        raise ValueError("Unrecognized creative offer")
     return ResponsePrompt(components)
 
 

@@ -63,13 +63,14 @@ def describe_make(action, *, wording=None):
     if "write_document" not in work.options:
         return action
     descriptions = {key: DESCRIPTIONS[key] for key in work.options}
-    reply = wording in ("reply_scope_v2", "creative_scope_v3")
+    creative = wording in ("creative_scope_v3", "creative_scope_v4")
+    reply = wording == "reply_scope_v2" or creative
     if reply:
         descriptions["discuss"] = REPLY_DISCUSSION
     if (wording == "save_scope_v1" or reply) and "graph_add" in descriptions:
         # The shared catalog distinguishes invention from saving a named object.
         descriptions["graph_add"] = work.option_descriptions["graph_add"]
-        scope = CREATIVE_SCOPE if wording == "creative_scope_v3" else MAKE_SCOPE
+        scope = CREATIVE_SCOPE if creative else MAKE_SCOPE
         rest = [
             question.model_copy(update={"question": scope}) if question.name == "source_scope" else question
             for question in rest

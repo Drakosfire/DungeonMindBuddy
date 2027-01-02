@@ -29,16 +29,20 @@ CREATIVE_DESCRIPTION = (
 def creative_offer(parent, step, optional):
     """Only the linked Make ballot can opt an eligible discussion into this wording."""
     from .domain_link import DomainLinkV1
-    if (optional is True and isinstance(step, DomainLinkV1) and step.selected == "make"
-            and getattr(parent, "make_action_wording", None) == "creative_scope_v3"):
-        return "creative_v1"
-    return None
+    if optional is not True or not isinstance(step, DomainLinkV1) or step.selected != "make":
+        return None
+    return {"creative_scope_v3": "creative_v1", "creative_scope_v4": "creative_v2"}.get(
+        getattr(parent, "make_action_wording", None))
+
+
+def creative_version(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+    opening = next((e for e in execution.events if type(e) is NativeRetrievalSelectedV1), None)
+    return opening.creative_offer if opening is not None else None
 
 
 def creative_discussion(execution):
-    from .native_retrieval import NativeRetrievalSelectedV1
-    opening = next((e for e in execution.events if type(e) is NativeRetrievalSelectedV1), None)
-    return opening is not None and opening.creative_offer == "creative_v1"
+    return creative_version(execution) is not None
 
 
 def definition(execution):

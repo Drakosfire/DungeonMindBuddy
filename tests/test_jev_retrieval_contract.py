@@ -2273,7 +2273,10 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     creative = old.model_copy(update=dict(make_action_wording="creative_scope_v3"))
     assert creative.digest != latest.digest
     assert domain_question(creative) == domain_question(old)
-    for original in (old, current, latest, creative):
+    scoped = old.model_copy(update=dict(make_action_wording="creative_scope_v4"))
+    assert scoped.digest != creative.digest
+    assert domain_question(scoped) == domain_question(creative)
+    for original in (old, current, latest, creative, scoped):
         parent = type(old).model_validate_json(original.model_dump_json(by_alias=True))
         assert parent.digest == original.digest
         q = domain_question(parent)
@@ -2288,7 +2291,11 @@ def test_make_preserves_graph_save_boundary_only_on_new_actions(domain, menu):
     assert creative_offer(creative, link, None) is None
     assert creative_offer(creative, None, True) is None
     assert creative_offer(latest, link, True) is None
-    before, after, reply, lookup = actions
+    assert creative_offer(scoped, link, True) == ("creative_v2" if domain == "make" else None)
+    assert creative_offer(scoped, link, None) is None
+    assert creative_offer(scoped, None, True) is None
+    before, after, reply, lookup, scoped_lookup = actions
+    assert scoped_lookup == lookup
     if domain != "make":
         assert before == after == reply == lookup
         return

@@ -76,7 +76,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     evidence_target: EvidenceTarget | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory_query: InventoryQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     inventory: WorldInventory | Literal["local_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
-    creative_offer: Literal["creative_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    creative_offer: Literal["creative_v1", "creative_v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     optional_research: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
