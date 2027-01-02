@@ -48,7 +48,7 @@ def _reference_search(events, choices):
     return searched
 
 
-def _discussion(conn, world, key, context, segments):
+def _discussion(conn, world, key, context, segments, *, outline=False):
     """Return required page pins, an empty list for plain chat, or None at a boundary."""
     from . import repository, types
     from .build_related_pages import plan_handle, records
@@ -64,8 +64,15 @@ def _discussion(conn, world, key, context, segments):
     if not isinstance(getattr(execution.policy.action, "intent", None), types.WorldQuestionIntentV1):
         return None
     choices = [e for e in execution.events if isinstance(e, NativeRetrievalSelectedV1)]
-    if not choices or type(choices[0]) is not NativeRetrievalSelectedV1 or any(
-            c.world_action or c.preview_capability or c.saved_origin or c.draft_origin
+    if not choices or type(choices[0]) is not NativeRetrievalSelectedV1:
+        return None
+    from .surface_action_catalog import BUILD_EDIT_WITH_SOURCE
+
+    # Only the Adventure reader may follow the preceding saved outline
+    # through a suggestion request that returned plain discussion.
+    attempted = outline and choices[0].world_action == BUILD_EDIT_WITH_SOURCE
+    if any((c.world_action and not (attempted and c is choices[0]))
+            or c.preview_capability or c.saved_origin or c.draft_origin
             or c.graph_guidance or c.revision_destination for c in choices):
         return None
     reads = records(execution)
@@ -74,7 +81,11 @@ def _discussion(conn, world, key, context, segments):
     # capability or action attachment and remain boundaries below.
     chat_only = (context == ("creative_proposal" if "proposal" in kinds else "discussion")
                  and kinds and kinds <= {"discussion", "proposal"})
-    if not reads:
+    if attempted:
+        if (reads or context != "discussion" or kinds != {"discussion"}
+                or choices[-1].operation != "finish_retrieval" or choices[-1].selected_handles):
+            return None
+    elif not reads:
         direct = len(choices) == 1 and choices[0].operation == "finish_retrieval"
         if not chat_only or not (direct or _reference_search(execution.events, choices)):
             return None
@@ -217,7 +228,7 @@ def _recent_save(conn, turn, observed, *, undo, outline_actor=None):
             return key, [(user, reply), *reversed(discussion)], restored, pins
         if not segments:
             break
-        pages = _discussion(conn, turn.world_id, key, context, segments)
+        pages = _discussion(conn, turn.world_id, key, context, segments, outline=bool(outline_actor))
         if pages is None:
             break
         pins.extend(pages)

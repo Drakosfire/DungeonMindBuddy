@@ -3561,3 +3561,31 @@ def test_adventure_after_declined_outline_edit(chat, source):
     else:
         assert reply["saved_document"]["plan_scene_id"]
         assert chat.source_outline == dict(title="Shift", markdown=OLD)
+
+
+@pytest.mark.parametrize("mode", ["outline", "ordinary_edit", "suggestion", "preview", "other_action",
+                                  "incomplete", "proposal", "saved"])
+def test_outline_after_grounded_build_discussion(monkeypatch, mode):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import document_destination, repository, saved_outcome, types
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
+
+    opening = NativeRetrievalSelectedV1.model_construct(
+        world_action=BUILD_EDIT_WITH_SOURCE if mode != "other_action" else "edit_document",
+        operation="discover_more", selected_handles=[])
+    finish = NativeRetrievalSelectedV1.model_construct(operation="finish_retrieval", selected_handles=[])
+    action = SimpleNamespace(intent=types.WorldQuestionIntentV1.model_construct())
+    events = [opening] if mode == "incomplete" else [opening, finish]
+    prior = types.Turn.model_construct(graph_context_execution=SimpleNamespace(
+        events=events, policy=SimpleNamespace(action=action)))
+    monkeypatch.setattr(repository, "get_turn", lambda *_: prior)
+    result = {"attachments": [{"kind": "completion"}]}
+    if mode == "suggestion":
+        result["attachments"].append({"kind": "suggestion"})
+    if mode in ("preview", "saved"):
+        result["accent_preview" if mode == "preview" else "saved_document"] = {"id": "other"}
+    monkeypatch.setattr(saved_outcome, "project_saved_turn", lambda *a, **k: result)
+    pins = document_destination._discussion(None, WORLD, uuid4(), "discussion",
+        [{"kind": "proposal" if mode == "proposal" else "discussion"}], outline=mode != "ordinary_edit")
+    assert pins == ([] if mode == "outline" else None)
