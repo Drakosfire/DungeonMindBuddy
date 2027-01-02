@@ -18,8 +18,9 @@ from .source_writer_output import strict_json
 from .statement_access import DialogueAccess
 
 
-def authorized_pair(conn, scope, turn):
+def authorized_pair(conn, scope, turn, *, grounding=None):
     """Local proof limited to direct workspace or verified World lore discussion."""
+    from .creative_grounding import current
     from .native_evidence_view import direct_selection
     from .native_execution import NativeWorldActionV1, SurfaceNativeExecutionV1
 
@@ -30,7 +31,7 @@ def authorized_pair(conn, scope, turn):
         or card is not None
         or not isinstance(execution, SurfaceNativeExecutionV1)
         or type(execution.policy.action) is not NativeWorldActionV1
-        or not direct_selection(execution)
+        or not (direct_selection(execution) or current(conn, scope, envelope.turn_id, execution, grounding))
     ):
         return None
     intent = execution.policy.action.intent
