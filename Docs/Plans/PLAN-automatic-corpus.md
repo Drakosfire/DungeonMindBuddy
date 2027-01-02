@@ -837,3 +837,14 @@ contains no journal labels. This first API reads reviewed roles only. Empty
 results mean no matching supported roles at the supplied scope. Keep the
 raw graph available on empty and error responses. The graph display cache
 and conversation retrieval have no dependency on this endpoint.
+
+### Direct session reads
+
+POST /api/live/native-graph-explorer/sessions accepts only managed_world_id for a GM owner.
+The server resolves the active binding and current record revision. Missing support,
+changed authority or an ambiguous visible label prevents a successful read.
+The dmb_native_sessions_v1 response includes a world scope pin and labels for the
+returned claim IDs and their role occurrences. Labels use the admitted statement
+and occurrence wording. The response is read-only and incomplete as a world graph.
+Check the returned pin again before showing evidence. The existing /paths contract
+continues to require a browser graph pin. Neither route changes stored relationships.
