@@ -306,3 +306,28 @@ it("pages through unflagged events with attribution, uncertainty and direct evid
   fireEvent.click(screen.getByText("Previous events"));
   expect(screen.queryByText("They may leave")).toBeNull();
 });
+
+it("finds matching scene labels without claiming a role or merging names",async()=>{
+  const {WorldDirectory}=await import("./WorldDirectory");
+  const {Story}=await import("./Story");
+  const graph={nodes:["Enter","Wait","Leave"].map((name,i)=>({name,id:String(i)}))} as NativeGraph;
+  const claims:Paths["claims"]=graph.nodes.map(({id})=>({id,session:1,kind:"event",roles:[],
+    standing:"observed",predicate:"moves",modality:"observed",category:null,uncertainty:null}));
+  const positions=Object.fromEntries(["Old port","Quay","Hill"].map((scene,index)=>[String(index),{scene,index,line:1,order:""}]));
+  const segments=[["0","1"],["2"]].map(members=>({id:members[0],members,actions:[],activity:"travel",activities:[],highlights:[],reason:"passage"}));
+  const paths:Paths={claims,groups:[],related:[],narrative:{unplaced:0,sessions:[
+    {campaign:"c",source:"s",session:1,positions,segments,links:[]}
+  ]}};
+  const findScenes=vi.fn(),follow=vi.fn();
+  const dir=render(<WorldDirectory graph={graph} paths={paths} follow={follow} findScenes={findScenes}/>);
+  fireEvent.change(screen.getByLabelText("Search directory"),{target:{value:"  PORT "}});
+  fireEvent.click(screen.getByText("Search scene labels · 1 session"));
+  expect(findScenes).toHaveBeenCalledWith("PORT");
+  expect(follow).not.toHaveBeenCalled();
+  dir.unmount();
+  render(<Story graph={graph} paths={paths} initial={null} initialPlace="PORT" inspect={vi.fn()}/>);
+  expect(screen.getByText(/Scene label matches with context/)).toHaveTextContent("2 events");
+  expect(screen.queryByText("Hill")).toBeNull();
+  fireEvent.click(screen.getByText("Clear"));
+  expect(screen.getByText(/Suggested scenes/)).toHaveTextContent("3 events");
+});
