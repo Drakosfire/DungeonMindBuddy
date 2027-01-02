@@ -79,6 +79,7 @@ _REQUESTS = {
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
     f"{EXPLORER_PREFIX}/find": TypeAdapter(NativeGraphExplorerFindRequest),
     f"{EXPLORER_PREFIX}/paths": TypeAdapter(NativeGraphPathsRequest),
+    f"{EXPLORER_PREFIX}/sessions": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/recent-connections": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/create-context": TypeAdapter(NativeGraphExplorerWorldRequest),
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),

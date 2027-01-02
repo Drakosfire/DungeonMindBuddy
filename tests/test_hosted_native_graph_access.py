@@ -468,6 +468,7 @@ def hosted(monkeypatch, request):
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
             ("POST", f"{EXPLORER}/find"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/find")],
             ("POST", f"{EXPLORER}/paths"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/paths")],
+            ("POST", f"{EXPLORER}/sessions"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/sessions")],
             ("POST", f"{EXPLORER}/recent-connections"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/recent-connections")],
             ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
@@ -10444,3 +10445,58 @@ def test_graph_paths_overlapping_owner_reads_share_work():
         second = workers.submit(cache.read, "scope", build)
         finish.set()
         assert first.result() is second.result()
+
+
+def test_graph_sessions_pins_current_owner_projection(hosted, monkeypatch):
+    from apps.live_control_server.services import native_graph_paths as service
+    from unittest.mock import Mock
+
+    body = {"managed_world_id": "managed"}
+    context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
+                              database=None, projection="owner", domain=None, profile=None)
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
+    monkeypatch.setattr(service, "_roles", roles)
+    support = ["start"]
+    monkeypatch.setattr(service, "_support", lambda _: support[0])
+
+    def read(database, *, query, authorize, request, **kwargs):
+        assert authorize(None, query, request)
+        assert not authorize(None, service._QUERY, request)
+        assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
+        return SimpleNamespace(head=context.head, assertions=())
+
+    facts = Mock(side_effect=read)
+    monkeypatch.setattr(service, "read_visible_record_facts", facts)
+    post = hosted.client.post
+    assert post("sessions", json=body, session="other-session").status_code == 403
+    assert post("sessions", json=body, origin="https://foreign.example.test").status_code == 403
+    assert post("sessions", json={**body, "revision_id":"old"}).status_code in (403, 422)
+    facts.assert_not_called()
+    reply = post("sessions", json=body)
+    assert reply.status_code == 200, reply.text
+    assert "no-store" in reply.headers["cache-control"]
+    assert reply.json()["scope"]["revision_id"] == "revision"
+    assert reply.json()["schema"] == "dmb_native_sessions_v1"
+    assert reply.json()["labels"] == {}
+
+    def revoke(_):
+        support[0] = "changed"
+        return SimpleNamespace(claims={}), None, {}
+
+    roles.side_effect = revoke
+    assert post("sessions", json=body).status_code == 409
+    assert facts.call_count == 1
+    support[0] = None
+    assert post("sessions", json=body).status_code == 409
+
+
+def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
+    from apps.live_control_server.services.native_graph_paths import _visible_labels
+    claims = [{"id":"claim", "roles":[("actor", "actor", 0)]}]
+    labels = {"claim":{"reported"}, "actor":{"Scout"}, "excluded":{"unrelated"}}
+    assert _visible_labels(claims, labels, ValueError()) == {"claim":"reported", "actor":"Scout"}
+    for values in [set(), {" "}, {"Scout", "Someone"}]:
+        with pytest.raises(ValueError):
+            _visible_labels(claims, {**labels, "actor":values}, ValueError())
