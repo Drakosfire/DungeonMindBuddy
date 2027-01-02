@@ -100,6 +100,7 @@ def test_current_recap_requires_current_exact_source(build, application_state_ds
     from hashlib import sha256
     from uuid import uuid4
     from application_state.source.repository import insert_source_markdown
+    from application_state.ingest.recap_producer import binding_digest
 
     create_world(name="Managed")
     scope = decision_scope("managed", "a" * 64, hosted=False)
@@ -119,7 +120,11 @@ def test_current_recap_requires_current_exact_source(build, application_state_ds
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("""UPDATE content.page_metadata SET document_class='recap',
             recap_campaign_id='winter', recap_session=6 WHERE work_object_id=%s""", (page.document_id,))
-        key = "artifact:recap:build:original" if build else "artifact:recap:original"
+        binding = dict(schema="dmb_build_recap_source_v1", mode="recap", document_id=str(page.document_id),
+                       document_revision=saved.revision, content_sha256=digest, managed_world_id="managed",
+                       native_world_id="managed", campaign_id="winter", session_id="session-6")
+        producer = f"artifact:recap:build:{page.document_id}:r{saved.revision}:{binding_digest(binding)}"
+        key = producer if build else "artifact:recap:original"
         source = insert_source_markdown(conn, source_artifact_id=key, source_domain="recap",
             campaign_id="winter", session_id="session-6", world_id="managed", content_sha256=digest,
             media_type="text/markdown", encoding="utf-8", markdown=text,
@@ -130,7 +135,13 @@ def test_current_recap_requires_current_exact_source(build, application_state_ds
             return grounding._current_recap(conn, scope, catalog, binding, True)
         if not build:
             assert not verify()
-            insert_source_markdown(conn, source_artifact_id="artifact:recap:build:link", source_domain="recap",
+            with conn.transaction(force_rollback=True):
+                insert_source_markdown(conn, source_artifact_id="artifact:recap:build:link", source_domain="recap",
+                    campaign_id="winter", session_id="session-6", world_id="managed", content_sha256=digest,
+                    media_type="text/markdown", encoding="utf-8", markdown=text,
+                    lineage=dict(workspace_document_id=str(page.document_id), workspace_document_revision=saved.revision))
+                assert not verify()
+            insert_source_markdown(conn, source_artifact_id=producer, source_domain="recap",
                 campaign_id="winter", session_id="session-6", world_id="managed", content_sha256=digest,
                 media_type="text/markdown", encoding="utf-8", markdown=text,
                 lineage=dict(workspace_document_id=str(page.document_id), workspace_document_revision=saved.revision))

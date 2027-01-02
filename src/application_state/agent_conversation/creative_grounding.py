@@ -83,21 +83,26 @@ def _current_recap(conn, scope, catalog, origin, lock):
     artifact, revision = origin
     # Resolve imports through immutable publication history BEFORE filtering
     # current visibility. A hidden producer cannot be replaced with a copy.
-    if not artifact.startswith("artifact:recap:build:"):
-        producers = conn.execute(
+    from psycopg.rows import dict_row
+    from application_state.ingest.recap_producer import verified_links
+
+    build = artifact.startswith("artifact:recap:build:")
+    with conn.cursor(row_factory=dict_row) as cursor:
+        producers = cursor.execute(
             """
-            SELECT DISTINCT s.lineage->>'workspace_document_id', s.lineage->>'workspace_document_revision'
+            SELECT a.source_artifact_id AS artifact, s.lineage->>'workspace_document_id' AS document_id,
+                   s.lineage->'workspace_document_revision' AS page_revision, s.content_sha256 AS sha256,
+                   a.campaign_id AS campaign, a.session_id AS session
             FROM source.artifact a JOIN source.revision s USING (source_artifact_id)
             WHERE a.world_id=%s AND a.source_domain='recap' AND a.campaign_id=%s AND a.session_id=%s
               AND s.content_sha256=%s AND a.source_artifact_id LIKE 'artifact:recap:build:%%'
+              AND (NOT %s OR (a.source_artifact_id=%s AND s.source_revision_id=%s))
             """, (catalog.authority.native_world_id, source.registered_campaign_id,
-                  f"session-{source.session_scope}", source.revision.content_sha256),
+                  f"session-{source.session_scope}", source.revision.content_sha256, build, artifact, revision),
         ).fetchall()
-        if len(producers) != 1 or not all(producers[0]):
-            return False
-        page_id, page_revision = producers[0]
-    else:
-        page_id = page_revision = None
+    if len(producers) != 1 or not any(verified_links(scope.world, catalog.authority.native_world_id, producers)):
+        return False
+    producer, = producers
     rows = conn.execute(
         """
         SELECT w.work_object_id
@@ -113,13 +118,12 @@ def _current_recap(conn, scope, catalog, origin, lock):
           AND (w.campaign_id IS NULL OR w.campaign_id=w.world_id)
           AND p.document_class='recap' AND p.visibility_state='internal'
           AND r.content_sha256=s.content_sha256
-          AND COALESCE(%s::text,s.lineage->>'workspace_document_id')=w.work_object_id::text
-          AND COALESCE(%s::text,s.lineage->>'workspace_document_revision')=w.object_revision::text
+          AND w.work_object_id::text=%s AND w.object_revision=%s
         ORDER BY w.work_object_id
         """ + (" FOR SHARE OF w, p" if lock else ""),
         (catalog.authority.native_world_id, artifact, revision, source.revision.content_sha256,
          source.registered_campaign_id, f"session-{source.session_scope}", source.session_scope,
-         scope.world, page_id, page_revision),
+         scope.world, producer["document_id"], producer["page_revision"]),
     ).fetchall()
     return len(rows) == 1
 
