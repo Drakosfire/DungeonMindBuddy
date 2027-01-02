@@ -1,22 +1,25 @@
 """Private cues keyed by World, playable source, and stable card identity."""
 
+from contextlib import contextmanager
 from uuid import UUID
 
 from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 from psycopg.rows import dict_row
 from pydantic import BaseModel, StrictBool
 
+from application_state.cli import assert_connection_at_head
 from application_state.content import repository as content
-from application_state.content.playable_admission import resolve_pinned_playable_revision
+from application_state.content.playable_admission import read_pinned_playable_revision, resolve_pinned_playable_revision
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
 from application_state.play import repository as runs
 from application_state.play.service import _resolve_world_run_pin, _verified_aggregate
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from apps.live_control_server.services.play_run_edition_structure import EditionStructureError, parse_playable_structure
 from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
 
 from .service import _require_world, _thread
-from .types import LedgerInput, Reason, SCENE_PATTERN, ShortText, Surface, Title
+from .types import SCENE_PATTERN as SCENE_PATTERN
+from .types import LedgerInput, Reason, ShortText, Surface, Title
 
 
 class PinCommand(LedgerInput):
@@ -41,13 +44,17 @@ def prep_source(conn, world_id: str, work_id: UUID, *, lock: bool = False):
     if lock:
         conn.execute("SELECT 1 FROM content.work_object WHERE work_object_id = %s AND world_id = %s FOR SHARE",
                      (work_id, world_id))
+    return _prep_source(conn, world_id, work_id, resolve_pinned_playable_revision)
+
+
+def _prep_source(conn, world_id: str, work_id: UUID, verify_revision):
     obj = content.get_work_object(conn, work_id)
     if obj is None or obj.world_id != world_id or obj.kind != "plan" or obj.status != "active":
         raise ApplicationStateNotFoundError("Saved Adventure not found in this World.")
     revision = content.get_work_revision(conn, obj.current_revision_id) if obj.current_revision_id else None
     if revision is None:
         raise ApplicationStateNotFoundError("Save this Adventure before pinning a cue.")
-    source = resolve_pinned_playable_revision(
+    source = verify_revision(
         conn, work_id, revision.revision_n, revision.work_revision_id, revision.content_sha256,
         expected_world_id=world_id,
     )
@@ -56,10 +63,9 @@ def prep_source(conn, world_id: str, work_id: UUID, *, lock: bool = False):
     return source
 
 
-def _prep_scenes(conn, world_id: str, work_id: UUID):
-    source = prep_source(conn, world_id, work_id)
+def _prep_scenes(markdown: str):
     try:
-        return parse_playable_structure(source.revision.markdown).membership.scenes
+        return parse_playable_structure(markdown).membership.scenes
     except EditionStructureError as exc:
         raise ApplicationStateConflictError("Saved Adventure card structure is unavailable.") from exc
 
@@ -80,14 +86,37 @@ def _run_scenes(conn, world_id: str, work_id: UUID):
     return run.playable_work_object_id, manifest.scenes
 
 
-def _scene_source(conn, world_id: str, surface: Surface, work_id: UUID, scene_id: str) -> UUID:
+def _scene_source(
+    conn, world_id: str, surface: Surface, work_id: UUID, scene_id: str, *, read_prep_snapshot: bool = False,
+) -> UUID:
     if surface == "prep":
-        playable_id, scenes = work_id, _prep_scenes(conn, world_id, work_id)
+        verify_revision = read_pinned_playable_revision if read_prep_snapshot else resolve_pinned_playable_revision
+        source = _prep_source(conn, world_id, work_id, verify_revision)
+        playable_id, scenes = work_id, _prep_scenes(source.revision.markdown)
     else:
         playable_id, scenes = _run_scenes(conn, world_id, work_id)
     if all(item.scene_id != scene_id for item in scenes):
         raise ApplicationStateNotFoundError("Card not found in the selected Adventure.")
     return playable_id
+
+
+@contextmanager
+def _prep_cue_snapshot():
+    """Read the World, saved scene, and cues as of the same committed state."""
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
+        yield conn
+
+
+@contextmanager
+def _scene_cue_read(world_id: str, surface: Surface, work_id: UUID, scene_id: str, owner_subject: str | None):
+    read_prep_snapshot = surface == "prep"
+    transaction = _prep_cue_snapshot if read_prep_snapshot else checked_unit_of_work
+    with transaction() as conn, conn.cursor(row_factory=dict_row) as cur:
+        _require_world(cur, world_id, owner_subject)
+        playable_id = _scene_source(conn, world_id, surface, work_id, scene_id, read_prep_snapshot=read_prep_snapshot)
+        yield cur, (world_id, playable_id, scene_id)
 
 
 def _pins(cur, key) -> list[ScenePin]:
@@ -102,10 +131,8 @@ def _pins(cur, key) -> list[ScenePin]:
 
 
 def list_pins(world_id: str, surface: Surface, work_id: UUID, scene_id: str, *, owner_subject: str | None):
-    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
-        _require_world(cur, world_id, owner_subject)
-        playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
-        return _pins(cur, (world_id, playable_id, scene_id))
+    with _scene_cue_read(world_id, surface, work_id, scene_id, owner_subject) as (cur, key):
+        return _pins(cur, key)
 
 
 def change_pin(
@@ -145,10 +172,8 @@ def _idea_cues(cur, key) -> list[IdeaCue]:
 
 
 def list_ideas(world_id: str, surface: Surface, work_id: UUID, scene_id: str, *, owner_subject: str | None):
-    with checked_unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
-        _require_world(cur, world_id, owner_subject)
-        playable_id = _scene_source(conn, world_id, surface, work_id, scene_id)
-        return _idea_cues(cur, (world_id, playable_id, scene_id))
+    with _scene_cue_read(world_id, surface, work_id, scene_id, owner_subject) as (cur, key):
+        return _idea_cues(cur, key)
 
 
 def save_idea(cur, key, cue: IdeaCue) -> list[IdeaCue]:
