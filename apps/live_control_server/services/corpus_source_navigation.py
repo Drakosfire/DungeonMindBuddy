@@ -342,6 +342,7 @@ class NativeBodyNavigation:
             raise ValueError("Native navigation requires its original trusted source context")
         self._source_choice_context = None
         self._focused_pair = None
+        self._creative_pair = None
         self._page_handles = set()
         self._source_display = None
         self._direct_sources = None
@@ -375,9 +376,16 @@ class NativeBodyNavigation:
             items = context.source_offer_metadata()
             self._page_handles = set()
             labels = source_display_metadata(items, context.authority)
-            from application_state.agent_conversation.native_play_source_settlement import is_comparison_page
+            from application_state.agent_conversation.build_source_free import page_producer_digest
+            from application_state.agent_conversation.native_play_source_settlement import (
+                NativePlaySourceSettledV1, is_comparison_page,
+            )
             turn = getattr(getattr(self.adapter, "fence", None), "turn", None)
             self._focused_pair = None
+            execution = getattr(turn, "graph_context_execution", None)
+            pin = next((e.creative_page_sha256 for e in getattr(execution, "events", ())
+                        if type(e) is NativePlaySourceSettledV1), None)
+            self._creative_pair = None
             self._source_display, self._direct_sources = {}, {}
             self._recap_handles = set()
             for item, label in zip(items, labels):
@@ -386,6 +394,9 @@ class NativeBodyNavigation:
                 if getattr(turn, "graph_context_execution", None) is not None and is_comparison_page(
                         turn.graph_context_execution, item.source_artifact, item.source_revision):
                     self._focused_pair = pair
+                if pin and pin == page_producer_digest(
+                        execution.policy.action.intent, item.source_artifact, item.source_revision):
+                    self._creative_pair = pair
                 recap = is_recap_artifact(item.source_artifact)
                 handle = native_direct_source_handle(
                     context.authority, *pair, item.source_revision.content_sha256, passage_only=True,
@@ -439,7 +450,8 @@ class NativeBodyNavigation:
 
     def _direct_source_offer(self, handle, display):
         name = source_display_name(display, 'Admitted source')
-        if self._focused_pair is not None and self._direct_sources[handle][0] == self._focused_pair:
+        # Only a comparison can expand a filtered menu. Creative context labels existing entries.
+        if self._direct_sources[handle][0] in (self._focused_pair, self._creative_pair):
             name = "Current Build Page · " + name
         if handle in self._page_handles:
             return RetrievalCandidate(handle=handle, label="Read saved page passage: " + name,

@@ -1816,7 +1816,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         continue
                     if native_pages:
                         wanted = "Canals" if len(self.calls) == 2 else "Canals ledger"
-                        include = candidate["kind"].startswith("Bounded saved page passage") and candidate["label"].endswith(": " + wanted + " · campaign: managed")
+                        label = candidate["label"]
+                        if creative_make and candidate["kind"].startswith("Bounded saved page passage"):
+                            focused_page = (bool(saved_origin)
+                                            and saved_origin["work"]["expected_revision"] == native_pages[0][0].revision
+                                            and label.endswith("Canals · campaign: managed"))
+                            assert ("Current Build Page" in label) == focused_page
+                        include = (candidate["kind"].startswith("Bounded saved page passage")
+                                   and label.removeprefix("Read saved page passage: ").removeprefix(
+                                       "Current Build Page · ") == wanted + " · campaign: managed")
                         item.update(choice="include" if include else "exclude",
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
@@ -3307,6 +3315,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert len(preparations) == len(queries) == 1
             menu = json.loads(decisions.calls[1].content)["state"]["candidates"]
             assert sum("Current Build Page" in row["label"] for row in menu) == 1
+        elif creative_make and first_read == "read":
+            assert len(preparations) == len(queries) == 1
         elif scoped_page:
             assert len(preparations) == 1 and not queries
             assert all(b"The bell is cracked" not in call.content for call in [*decisions.calls, *wire.calls])
@@ -3316,9 +3326,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         for call in [*decisions.calls, *wire.calls]:
             assert retained.work.object_id.encode() not in call.content
             assert b"scene:bell" not in call.content
+        calls_before_replay = len(decisions.calls), len(wire.calls)
         changed = dict(saved_origin, work=dict(saved_origin["work"], expected_revision=41))
         assert asyncio.run(post(overrides={"origin_work": changed})).status_code == 409
-        assert len(decisions.calls) == (2 if read_choice == "read_saved_work_and_source" or compare_saved or reservation_source else 3 if scoped_page else 1) and len(wire.calls) == 1
+        assert calls_before_replay == (len(decisions.calls), len(wire.calls))
+        if creative_make and first_read == "read":
+            assert calls_before_replay == (2, 1)
+        else:
+            assert len(decisions.calls) == (2 if read_choice == "read_saved_work_and_source" or compare_saved or reservation_source else 3 if scoped_page else 1) and len(wire.calls) == 1
         wrong_surface = dict(surface_id="workspace", instance_id="empty")
         with pytest.raises(ValueError, match="another surface"):
             AgentTurnRequest.model_validate(dict(request.model_dump(by_alias=True), surface=wrong_surface))
@@ -4602,7 +4617,7 @@ def test_make_optional_source_restriction(application_state_dsn, monkeypatch, tm
     assert not any(getattr(e, "creative_offer", None) for e in turn.graph_context_execution.events)
 
 
-@pytest.mark.parametrize("mode", ["read", "prose"])
+@pytest.mark.parametrize("mode", ["read", "prose", "build", "stale"])
 def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from tests.hosted_world_discussion import hosted_discussion
     from tests.page_fixtures import create_page_fixture, save_page
@@ -4611,16 +4626,37 @@ def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, requ
         authority_state="draft", visibility_state="internal")
     text = "Névé hid the silver bell.\n\n" + "Irrelevant background. " * 20
     saved = save_page(tmp_path, page.document_id, text)
+    native_pages = [(saved, text)]
+    origin = None
+    stale_page = mode == "stale"
+    if mode in {"build", "stale"}:
+        from hashlib import sha256
+        origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+            expected_revision=saved.revision, expected_content_sha256=sha256(text.encode()).hexdigest()))
+        if stale_page:
+            updated = text + "New revision."
+            native_pages[0] = (save_page(tmp_path, page.document_id, updated), updated)
+        other = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals ledger",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        unrelated = "A different record. " * 24
+        native_pages.append((save_page(tmp_path, other.document_id, unrelated), unrelated))
+        mode = "read"
     with hosted_discussion(monkeypatch) as boundary:
-        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build" if origin else "workspace",
             "native_pages" if mode == "read" else "direct", request, first_read=mode,
-            hosted=boundary, creative_make=True, native_pages=[(saved, text)] if mode == "read" else (),
+            saved_origin=origin, real_saved_page=bool(origin), hosted=boundary, creative_make=True,
+            native_pages=native_pages if mode == "read" else (),
             review_move="finish" if mode == "read" else None,
             message_override="Write a scene about what Névé hid." if mode=="read" else "Invent a complication.")
     execution = turn.graph_context_execution
     opening, = [e for e in execution.events if getattr(e, "creative_offer", None)]
     assert opening.creative_offer == "creative_v1" and opening.optional_research
     assert bool(turn.completion.native_body_citations) == (mode == "read")
+    if mode == "read":
+        settlement, = [e for e in execution.events if e.kind == "native_play_source_settled_v1"]
+        assert bool(settlement.creative_page_sha256) == (bool(origin) and not stale_page)
+        assert not settlement.comparison_producer_sha256
 
 
 @pytest.mark.parametrize("mode", ["read", "prose"])
