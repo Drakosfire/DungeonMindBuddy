@@ -318,8 +318,24 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert len(entries(conn, scope, authorize)) == (0 if forget else 1)
         if case == "derived_delete":
             case = "delete"
-        send("Complicate the footbridge parade.", "A crowd gathers.", fresh=True,
-             expected=derived if case == "derived_valid" else None)
+        third = send("Complicate the footbridge parade.", "A crowd gathers.", fresh=True,
+                     expected=derived if case == "derived_valid" else None)
+        if case == "derived_valid":
+            from types import SimpleNamespace
+            from fastapi import FastAPI
+            from apps.live_control_server.routes import conversation_library as api
+
+            app = FastAPI()
+            app.include_router(api.router)
+            user = SimpleNamespace(subject="test", role="gm", auth_method="local_operator")
+            with psycopg.connect(application_state_dsn) as conn:
+                latest, = [e.model_dump(mode="json") for e in entries(conn, scope, authorize)
+                           if e.adoption_id != parent.sources[1].turn]
+                turn_id, = conn.execute("SELECT turn_id FROM agent.turn WHERE conversation_id=%s", (third,)).fetchone()
+            url = f"/api/live/agent/worlds/managed/conversations/creative-decisions/{parent.sources[1].turn}"
+            with monkeypatch.context() as patch:
+                _private_trace_reads(app, patch, api, user, turn_id, url, latest, case,
+                                     revoke_revision=digest(parent))
         return
     exclusion = dict(scene="harbor festival", avoid="lanterns")
     if case in ("exclude", "other_scene"):
@@ -417,7 +433,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
 
 
-def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
+def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case, *, revoke_revision=None):
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
 
@@ -443,14 +459,14 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
 
         results = reads()
         assert [r.status_code for r in results] == [200] * 4
-        assert all("silver mirror" in r.text for r in results[1:])
+        assert all(latest["choice"]["adopted"] in r.text for r in results[1:])
         [recall] = attempt["exchange"]["creative_recalls"]
         assert recall["provider_attempt_id"] == provider
         assert recall["origins"] == latest["origins"]
         assert recall["decision_sha256"] == latest["revision_sha256"]
         assert recall["selection"] == "unique_brief_overlap_v1"
         assert results[1].json()["trace"]["exchange"]["creative_recalls"] == [recall]
-        assert "silver mirror" not in str(recall)
+        assert latest["choice"]["adopted"] not in str(recall)
         user.subject = "other"
         assert [r.status_code for r in reads()] == [404] * 4
         user.subject = "test"
@@ -469,6 +485,6 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
             assert restored["revision_sha256"] != latest["revision_sha256"]
             assert [r.status_code for r in reads()] == [404] * 4
             return
-        forgotten = reader.post(url, json=dict(operation="forget", expected=latest["revision_sha256"]))
+        forgotten = reader.post(url, json=dict(operation="forget", expected=revoke_revision or latest["revision_sha256"]))
         assert forgotten.status_code == 200
         assert [r.status_code for r in reads()] == [404] * 4
