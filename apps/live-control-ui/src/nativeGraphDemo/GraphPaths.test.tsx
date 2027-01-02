@@ -281,3 +281,28 @@ it("replays edits on restored evidence using only current IDs and holds changed 
   expect(replay([x,{...z,editKey:"changed"}],history).held).toBe(1);
   expect(protect([x,z],[{kind:"split",id:"a",before:"b"}])[0].anchor).toBeUndefined();
 });
+
+it("pages through unflagged events with attribution, uncertainty and direct evidence",async()=>{
+  const {EventReader}=await import("./EventReader");
+  const members=Array.from({length:13},(_,i)=>String(i));
+  const claims:Paths["claims"]=members.map(id=>({id,kind:"event",roles:[["r","reporter",0]],
+    session:1,standing:"reported",modality:"plan",predicate:"travel",uncertainty:"unconfirmed",category:null}));
+  const sections=[{id:"s",members,actions:[],highlights:[],activity:"planning",activities:[],reason:"test"}];
+  const chapter={campaign:"c",session:1,source:"d",links:[],segments:sections,
+    positions:Object.fromEntries(members.map((id,index)=>[id,{line:1,scene:"Road",order:"",index}]))};
+  const inspect=vi.fn(),go=vi.fn();
+  render(<EventReader chapter={chapter} sections={sections} claims={new Map(claims.map(c=>[c.id,c]))}
+    names={new Map([["r","Ari"],["12","They may leave"]])} go={go} inspect={inspect}/>);
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Read events · 13"));
+  expect(await screen.findAllByRole("listitem")).toHaveLength(12);
+  fireEvent.click(screen.getByText("Next events"));
+  expect(screen.getByRole("listitem").textContent).toContain("reported · plan · unconfirmed");
+  expect(screen.getByText("travel / reporter · Ari")).toBeTruthy();
+  fireEvent.click(screen.getByText("Inspect evidence ↗"));
+  expect(inspect).toHaveBeenCalledWith("12");
+  fireEvent.click(screen.getByText("Show in scene"));
+  expect(go).toHaveBeenCalledWith("12");
+  fireEvent.click(screen.getByText("Previous events"));
+  expect(screen.queryByText("They may leave")).toBeNull();
+});

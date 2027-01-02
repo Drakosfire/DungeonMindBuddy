@@ -1,3 +1,4 @@
+import {EventReader} from "./EventReader";
 import {SceneTracks} from "./SceneTracks";
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
 import type {Section} from "./storyEdits";
@@ -213,6 +214,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus}:Props) {
             </details>;
           })}
         </details>}
+        <EventReader chapter={current} sections={sections} claims={claims} names={names} go={go} inspect={inspect}/>
         <SceneTracks chapter={current} sections={sections} claims={claims} names={names} go={go}/>
         {displayed}
         {links.length>0 && <details className="story-history" open={links.some(l=>l.id===target)||undefined}>
