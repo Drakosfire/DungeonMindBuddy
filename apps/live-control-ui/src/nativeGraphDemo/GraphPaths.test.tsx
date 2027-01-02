@@ -138,13 +138,13 @@ it("replays scoped scene operations without adding members and holds stale opera
 
 it("shows both witnesses and limits possible continuations to linked adjacent combats",async()=>{
   const {Story}=await import("./Story");
-  const graph={nodes:["First","Second","Third","History"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const graph={nodes:["First","Second","Third","History","Fourth"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
   const claims:Paths["claims"]=graph.nodes.map(({id})=>({id,session:Number(id)<2?1:2,kind:id==="3"?"link":"event",roles:[],
     standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:null}));
   const sessions=[1,2].map(session=>{
-    const members=session===1?["0","1"]:["2"];
+    const members=session===1?["0","1"]:["2","4"];
     return {campaign:"north-c1",session,source:String(session),
-      links:session===1?[]:[{id:"3",now:["2"],earlier:["1","0","0"]}],
+      links:session===1?[]:[{id:"3",now:["4","2"],earlier:["0","1","0"]}],
       segments:[{id:String(session),members,actions:[],activity:"combat",activities:[],highlights:[],reason:"combat cues"}],
       positions:Object.fromEntries([...members,...(session===2?["3"]:[])].map((id,index)=>[id,{line:1,scene:"Hall",order:"",index}]))};
   });
@@ -157,7 +157,10 @@ it("shows both witnesses and limits possible continuations to linked adjacent co
   fireEvent.click(witnesses[1]);
   expect(screen.getByText(/Possible continuation · Session 2/)).toBeVisible();
   fireEvent.click(screen.getByText(/Possible continuation · Session 2/));
-  expect(screen.getByText(/Possible continuation · Session 1/)).toBeVisible();
+  expect(document.querySelector(".story-destination")).toHaveTextContent("Third");
+  fireEvent.click(screen.getByText(/Possible continuation · Session 1 · last event in group/));
+  expect(document.querySelector(".story-destination")).toHaveTextContent("Second");
+  expect(document.querySelector(".story-destination")).not.toHaveTextContent("First");
 });
 
 it("keeps alternatives and decisions visible and opens other evidence without expanding attacks",async()=>{
