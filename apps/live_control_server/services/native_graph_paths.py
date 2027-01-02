@@ -9,7 +9,9 @@ from application_state.ingest.relation_reviews import current_snapshot
 from application_state.ingest.reviewed_facets import current_types
 from application_state.unit_of_work import checked_unit_of_work
 from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
-from graph_memory.extraction.corpus_reader.paths import admitted_index, indexed_paths, related_pairs
+from graph_memory.extraction.corpus_reader.paths import (
+    CORPUS_CONTEXT_SCHEMA, admitted_index, indexed_paths, related_pairs,
+)
 from graph_memory.extraction.corpus_reader.continuity import (
     Passage, candidate_evidence, continuity,
 )
@@ -36,6 +38,7 @@ _QUERY = RecordFactQuery(
     term_predicate="dnd5e:classification", terms=frozenset(),
     subjects=frozenset(), details=frozenset(),
     scope_axis="dungeonbuddy.scope:campaign", scope_output="multiple_scope_details",
+    root_metadata_schema=CORPUS_CONTEXT_SCHEMA,
 )
 
 
