@@ -1405,6 +1405,10 @@ async function postPageWrite(
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+      const record = result.committed_record;
+      if (result.writer_ok && record?.kind === "worldbuilding_source" && record.world_id) {
+        window.dispatchEvent(new CustomEvent("buddy:search-source-saved", { detail: record.world_id }));
+      }
     }
     return result;
   };
