@@ -10759,8 +10759,8 @@ def test_graph_sessions_preview_is_exact_scoped_and_keeps_complete_cache(hosted,
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
     monkeypatch.setattr(service, "_support", lambda _: support[0])
     monkeypatch.setattr(service, "_roles", roles)
-    monkeypatch.setattr(service, "_related", lambda *_: [])
-    monkeypatch.setattr(service, "_facets", lambda *_: None)
+    monkeypatch.setattr(service, "_related", lambda *_: ([], True))
+    monkeypatch.setattr(service, "_facets", lambda *_: True)
     monkeypatch.setattr(service, "project_narrative", lambda *_: {"sessions": [], "unplaced": 2})
     monkeypatch.setattr(service, "indexed_paths", lambda _graph, selected, **_kwargs: {
         "claims": [cards[key].copy() for key in selected], "groups": [], "related": [],
@@ -10814,3 +10814,93 @@ def test_graph_sessions_preview_is_exact_scoped_and_keeps_complete_cache(hosted,
     roles.side_effect = change_during_preview
     rejected = hosted.client.post("sessions", json=body, headers=headers)
     assert rejected.status_code == 409 and "claims" not in rejected.json()
+
+
+def test_graph_complete_view_reuse_checks_current_inputs_and_evidence(hosted, monkeypatch):
+    from copy import deepcopy
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
+    from apps.live_control_server.services import native_graph_paths as service
+
+    world = hosted.lane.bound["native_world_id"]
+    initial = RecordHead(world, "revision", "schema", None, None, 1)
+    context = SimpleNamespace(head=initial, database=None, projection="owner", domain=None, profile=None)
+    graph = SimpleNamespace(claims={"claim": ()}, roles={"role": None})
+    relations = SimpleNamespace(by_claim={})
+    types = {}
+    digest = Mock(return_value=b"first")
+    reopen = Mock(return_value=([], True))
+    facets = Mock(return_value=True)
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    monkeypatch.setattr(service._retained_roles, "retained_digest", digest)
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(service, "_support", lambda _: "current")
+    monkeypatch.setattr(service, "_roles", lambda _: (graph, relations, types))
+    monkeypatch.setattr(service, "_related", reopen)
+    monkeypatch.setattr(service, "_facets", facets)
+    monkeypatch.setattr(service, "project_narrative", lambda *_: {"sessions": [], "unplaced": 1})
+    monkeypatch.setattr(service, "read_visible_record_facts",
+                        lambda *_, **_kwargs: SimpleNamespace(head=context.head, assertions=()))
+
+    def index(_assertions, *, labels):
+        labels.update({"claim": {"Arrival"}, "role": {"Scout"}})
+        return ()
+
+    monkeypatch.setattr(service, "admitted_index", index)
+    monkeypatch.setattr(service, "indexed_paths", lambda *_, **_kwargs: {
+        "claims": [{"id": "claim", "kind": "event", "session": 1, "roles": [("role", "actor", 0)]}],
+        "groups": [], "related": [],
+    })
+
+    body = {"managed_world_id": "managed"}
+
+    def current():
+        reply = hosted.client.post("sessions", json=body)
+        assert reply.status_code == 200, reply.text
+        return reply.json()
+
+    first = current()
+    assert current() == first
+    assert reopen.call_count == facets.call_count == 1
+    assert hosted.client.post("sessions", json=body, session="other-session").status_code == 403
+    assert reopen.call_count == 1
+
+    # An exact current type change may leave the Core and App support pins equal.
+    types["role"] = "creature"
+    updated = current()
+    assert updated["claims"][0]["reviewed_facets"] == [["role", "creature"]]
+    assert current() == updated
+    assert reopen.call_count == 2
+    relations.by_claim["claim"] = ("review-changed",)
+    assert current() == updated
+    assert reopen.call_count == 3
+
+    # A transiently unavailable passage must be opened again on the next read.
+    digest.return_value = b"later app snapshot"
+    reopen.return_value = ([], False)
+    assert current() == updated and current() == updated
+    assert reopen.call_count == 5
+    reopen.return_value = ([], True)
+    assert current() == updated and current() == updated
+    assert reopen.call_count == 6
+
+    # Current source authority still fences delivery even after a hit.
+    def withdraw_on_copy(value):
+        context.head = replace(initial, source_epoch=2)
+        return deepcopy(value)
+
+    monkeypatch.setattr(service, "deepcopy", withdraw_on_copy)
+    monkeypatch.setattr(service, "record_source_release_is_current", lambda *_, **_kwargs: False)
+    denied = hosted.client.post("sessions", json=body)
+    assert denied.status_code == 409 and "claims" not in denied.json()
+    assert reopen.call_count == 6
+    monkeypatch.setattr(service, "deepcopy", deepcopy)
+    assert current() == updated
+    assert reopen.call_count == 7
+
+    digest.return_value = b"oversized view"
+    monkeypatch.setattr(service, "_MAX_PRESENTATION_BYTES", 1)
+    assert current() == updated and current() == updated
+    assert reopen.call_count == 9
