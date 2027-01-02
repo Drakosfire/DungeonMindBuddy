@@ -1,5 +1,7 @@
 from types import SimpleNamespace as NS
 
+import pytest
+
 from apps.live_control_server.services.discussion_origin_read import orientation_text
 from application_state.agent_conversation.native_execution import orientation_origin
 from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
@@ -66,16 +68,16 @@ def test_open_page_target_menu():
     assert args.section_id == "section2"
 
 
-def test_saved_adventure_names_only_the_pinned_scene():
+@pytest.mark.parametrize("surface", ["build", "adventure"])
+def test_saved_adventure_names_only_the_pinned_scene(surface):
     from hashlib import sha256
 
-    import pytest
     from application_state.agent_conversation.types import DiscussionOriginWorkV1
     from apps.live_control_server.services.discussion_origin_read import _excerpt
 
     markdown = (
         "<!-- dmb-playable-element:v1 kind=scene id=scene:first -->\n"
-        "## Opening <https://buddy.dungeonmind.net/build?documentId=11111111-2222-4333-8444-555555555555>\nThe procession starts.\n"
+        f"## Opening <https://buddy.dungeonmind.net/{surface}?documentId=11111111-2222-4333-8444-555555555555>\nThe procession starts.\n"
         "<!-- dmb-playable-element:v1 kind=scene id=scene:second -->\n"
         "## Confrontation\nTwo thieves."
     )
