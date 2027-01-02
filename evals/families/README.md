@@ -63,7 +63,7 @@ sealed fixtures or a provider.
 
 | Family | Where to start | Historical groups | Additional control arms |
 |---|---|---:|---:|
-| B01 Creative Partnership | [Creative Partner v1](../creative_partner/v1/README.md) · [Think With Me](../think_with_me/README.md) | 2 | 0 |
+| B01 Creative Partnership | [Creative Partner v1](../creative_partner/v1/README.md) · [Cross-chat study](../creative_partner/cross-chat.md) · [Think With Me](../think_with_me/README.md) | 2 | 0 |
 | B02 Campaign Understanding | [Campaign recall](../think_with_me/campaign-recall.md) | 18 | 0 |
 | B03 Evidence and Grounding | [Ordinary retrieval](../README.md#ordinary-retrieval-benchmarks) | 24 | 0 |
 | B04 Intent and Agency | [Right Action](../right-action-coverage.md) | 16 | 65 |
