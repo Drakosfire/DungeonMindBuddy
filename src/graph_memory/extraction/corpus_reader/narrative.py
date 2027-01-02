@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+from itertools import pairwise
 import json
 import re
 from collections.abc import Mapping
@@ -198,7 +199,7 @@ def windows(rows):
             nxt = rows[last + 1]
             if not words(
                 r"abandons? pursuit|continues? battle|ends? (?:storm|battle)|appear to cease|"
-                r"face unresolved|rebukes?|destroys?|end of combat|falls? off|death saving throw",
+                r"face unresolved|rebukes?|end of combat|falls? off|death saving throw",
                 nxt.verb + " " + nxt.record["order"],
             ):
                 break
@@ -213,6 +214,76 @@ def windows(rows):
                     break
                 end += 1
         yield first, last
+
+
+def combat_end(rows, start, last, limit):
+    """Keep a locally supported continuation, allowing one intervening reaction."""
+    for i in range(last + 1, limit):
+        if i - last > 2:
+            break
+        b = rows[i]
+        order = b.record["order"].casefold().strip()
+        if (
+            not b.action_candidate
+            or combat_cue(b)
+            or words(
+                r"afterwards|later|lull|before (?:the )?(?:combat|battle|fight)|(?:next|new|another|following|after|post)[ -](?:the )?(?:combat|battle|fight)",
+                order,
+            )
+            or words(
+                r"decides?|plans?|negotiates?|shops?|rests?|discusses?|leaves?|travels?|attempts? to (?:defeat|destroy)",
+                b.verb,
+            )
+            or b.record["modality"] in {"alternatives", "decision", "warning", "intent"}
+        ):
+            break
+        prev = rows[last]
+        scene = b.record["scene"].strip().casefold()
+        local = b.passage == prev.passage or (
+            scene not in {"", "?", "unknown", "unspecified"}
+            and scene == prev.record["scene"].strip().casefold()
+        )
+        timed = re.fullmatch(
+            r"(?:during (?:the )?|end of (?:the |described )?)?(?:combat|battle|fight)(?: continues| ends| turning| conclusion| cliffhanger)?",
+            order,
+        )
+        target = b.record["target"].strip().casefold()
+        linked = target not in {
+            "",
+            "?",
+            "unknown",
+            "unspecified",
+            "none",
+            "self",
+            "them",
+            "it",
+        } and any(
+            target == prior.record[field].strip().casefold()
+            for prior in rows[max(start, last - 4) : last + 1]
+            for field in ("actor", "target")
+        )
+        blow = words(r"delivers? (?:the )?final (?:killing )?blow", b.verb)
+        outcome = linked and (
+            blow
+            or words(
+                r"^(?:defeats?|defeated|destroys?|incinerates?|fells|knocks? unconscious)",
+                b.verb,
+            )
+        )
+        if not local and not (blow and linked and i == last + 1):
+            break
+        if i > last + 1 and rows[i - 1].passage not in {prev.passage, b.passage}:
+            break
+        if not (timed or outcome) and not (
+            words("defense|healing|damage", b.record["modality"])
+            or words("heals?|manifests?|parries|dodges?|blocks?|shields?", b.verb)
+        ):
+            break
+        if timed or outcome:
+            last = i
+            if words("ends|conclusion|cliffhanger|end of", order):
+                break
+    return last
 
 
 def segment(rows, kind, reason):
@@ -276,12 +347,17 @@ def construct(beats):
     lookup = {b.claim: b for b in rows}
     groups = []
     fights = dict(windows(rows))
+    limits = dict(pairwise([*fights, len(rows)]))
     start = 0
     while start < len(rows):
         if start in fights:
-            stop = fights[start] + 1
+            stop = combat_end(rows, start, fights[start], limits[start]) + 1
             group = segment(
-                rows[start:stop], "combat", "combat cues and intervening activity"
+                rows[start:stop],
+                "combat",
+                "combat cues and intervening activity"
+                if stop == fights[start] + 1
+                else "combat cues with continuation or outcome",
             )
         else:
             stop = start + 1
