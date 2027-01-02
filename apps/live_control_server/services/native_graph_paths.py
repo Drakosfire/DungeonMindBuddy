@@ -119,24 +119,29 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
         )
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
-        return pin, admitted_index(assertions), None, None, None
+        return pin, admitted_index(assertions), None, None, None, _roles(bound)
+    head = context.head
     if sessions:
         request = NativeGraphPathsRequest(
             managed_world_id=request.managed_world_id, native_world_id=bound["native_world_id"],
-            binding_version=bound["binding_version"], revision_id=context.head.revision_id,
+            binding_version=bound["binding_version"], revision_id=head.revision_id,
         )
-    if context.head.revision_id != request.revision_id:
+    if head.revision_id != request.revision_id:
         raise stale
 
     support = _support(bound)
     if sessions and support is None:
         raise stale
+    roles = _roles(bound)
+    graph = roles[0]
+    # Keep every eligible predicate on these subjects. Sessions must detect
+    # conflicting admitted labels even when a label does not match a role.
+    root_subjects = frozenset(graph.claims.keys() | graph.roles.keys())
+    query_spec = replace(_SHARED_QUERY if support is not None else _QUERY, root_subjects=root_subjects)
     key = None if support is None else (
         principal, request.managed_world_id, request.native_world_id, request.binding_version,
-        context.head, context.projection, support,
+        head, context.projection, support, query_spec,
     )
-    # A reusable index covers labels for both readers at the same authority pin.
-    query_spec = _SHARED_QUERY if key is not None else _QUERY
 
     def authorize(_conn, query, projection):
         explorer._assert_binding(bound, principal, authorize_after_read=True)
@@ -153,8 +158,8 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
             )
         except KnowledgeStaleParentRevisionError as exc:
             raise stale from exc
-        if not _matches_record_head(context.head, selected.head) or not _current_source_authority(
-            context.database, context.head, selected.head.source_epoch,
+        if not _matches_record_head(head, selected.head) or not _current_source_authority(
+            context.database, head, selected.head.source_epoch,
         ):
             raise stale
         labels = {} if key is not None else None
@@ -164,7 +169,7 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
         return entries, labels
 
     entries, labels = _retained.read(key, build)
-    return InspectionPin(**request.model_dump()), entries, context.head, support, labels
+    return InspectionPin(**request.model_dump()), entries, head, support, labels, roles
 
 
 def _roles(binding):
@@ -218,10 +223,10 @@ def read_paths(request, principal, *, sessions=False):
         raise stale
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
-    pin, entries, record_head, support, labels = _catalogue(
+    pin, entries, record_head, support, labels, roles = _catalogue(
         bound, principal, request, stale, sessions=sessions,
     )
-    graph, relations, types = _roles(bound)
+    graph, relations, types = roles
     subjects = {}
     view = indexed_paths(graph, entries, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
