@@ -14,6 +14,7 @@ from .role_publication import _project_snapshot, _snapshot
 
 _MAX_INPUT_BYTES = 16 * 1024 * 1024
 _MAX_RETAINED_ROLES = 20_000
+_MAX_REVIEW_REFERENCES = 250_000
 
 
 class _RawJson(Loader):
@@ -76,6 +77,13 @@ class RoleGraphReadCache:
                 binding[0], current=current, endpoints=role_endpoints, rows=decisions,
             ),
         )
-        if digest is not None and len(graph.roles) <= _MAX_RETAINED_ROLES:
+        if (
+            digest is not None
+            and len(graph.roles) <= _MAX_RETAINED_ROLES
+            and sum(
+                len(candidate.supporting_roles) + len(candidate.cited_roles)
+                for candidate in graph.review_candidates.values()
+            ) <= _MAX_REVIEW_REFERENCES
+        ):
             self._last = _RetainedRoles(binding, digest, graph)
         return graph
