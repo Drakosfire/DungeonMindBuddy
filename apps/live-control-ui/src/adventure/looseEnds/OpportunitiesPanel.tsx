@@ -1,27 +1,30 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { changeLooseEnd } from "./looseEndsApi";
+import { changeLooseEnd, type ScenePinTarget } from "./looseEndsApi";
 import {
-  listIdeaCues, pinIdeaCue, suggestOpportunities, unpinIdeaCue, type IdeaCue, type OpportunityScene,
+  listIdeaCues, pinIdeaCue, suggestOpportunities, unpinIdeaCue, type IdeaCue,
   type Suggestions,
 } from "./opportunitiesApi";
 
 import "./opportunities.css";
 
-export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: {
+export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThread, onTracked }: {
   worldId: string;
-  scene?: OpportunityScene;
   onOpenThread?: (id: string) => void;
   onTracked?: () => void;
-}) {
+} & ({ scene?: undefined; sourceRevision?: undefined }
+  | { scene: ScenePinTarget; sourceRevision: string | number | null })) {
   const [focus, setFocus] = useState("");
-  const [result, setResult] = useState<(Suggestions & { ids: string[] })>();
+  const [generated, setGenerated] = useState<(Suggestions & { ids: string[]; revision?: string | number })>();
+  const result = generated?.revision === sourceRevision ? generated : undefined;
+  const savingScene = sourceRevision === null;
   const [cues, setCues] = useState<IdeaCue[]>();
   const [tracked, setTracked] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const request = useRef<AbortController | null>(null);
+  const suggestionRequest = useRef<AbortController | null>(null);
   const cueRead = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -38,10 +41,22 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: 
 
   useEffect(() => () => request.current?.abort(), []);
 
-  async function run(label: string, perform: (signal: AbortSignal) => Promise<void>) {
-    if (request.current) return;
+  useEffect(() => {
+    const pending = suggestionRequest.current;
+    if (!pending) return;
+    pending.abort();
+    suggestionRequest.current = null;
+    if (request.current === pending) {
+      request.current = null;
+      setBusy("");
+    }
+  }, [sourceRevision]);
+
+  async function run(label: string, perform: (signal: AbortSignal) => Promise<void>, suggesting = false) {
+    if (savingScene || request.current) return;
     const controller = new AbortController();
     request.current = controller;
+    if (suggesting) suggestionRequest.current = controller;
     setBusy(label);
     setError("");
     setNotice("");
@@ -50,19 +65,25 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: 
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not complete the request.");
     } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setBusy("");
+      if (suggestionRequest.current === controller) suggestionRequest.current = null;
+      if (request.current === controller) {
+        request.current = null;
+        if (!controller.signal.aborted) setBusy("");
+      }
     }
   }
 
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current) return;
-    setResult(undefined);
+    if (sourceRevision === null || request.current) return;
+    const savedScene = scene && sourceRevision !== undefined ? { ...scene, sourceRevision } : undefined;
+    setGenerated(undefined);
     void run("Looking for opportunities…", async signal => {
-      const next = await suggestOpportunities(worldId, focus, scene, signal);
-      if (!signal.aborted) setResult({...next, ids: next.suggestions.map(() => crypto.randomUUID())});
-    });
+      const next = await suggestOpportunities(worldId, focus, savedScene, signal);
+      if (!signal.aborted) setGenerated({
+        ...next, revision: sourceRevision, ids: next.suggestions.map(() => crypto.randomUUID()),
+      });
+    }, true);
   }
 
   if (scene && !cues && !error) return <p role="status">Loading idea cues…</p>;
@@ -72,7 +93,7 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: 
       {cues.map(cue => <li key={cue.cue_id}>
         <strong>{cue.title}</strong>
         <p>{cue.cue}</p>
-        <button type="button" disabled={!!busy} aria-label={"Unpin " + cue.title} onClick={() => {
+        <button type="button" disabled={!!busy || savingScene} aria-label={"Unpin " + cue.title} onClick={() => {
           if (!scene) return;
           cueRead.current?.abort();
           void run("Removing cue…", async signal => {
@@ -88,9 +109,9 @@ export function OpportunitiesPanel({ worldId, scene, onOpenThread, onTracked }: 
     <form onSubmit={find}>
       <label>{scene ? "What would help this scene? (optional)" : "What is coming up in Adventure?"}
         <textarea value={focus} onChange={event => setFocus(event.target.value)} rows={2}
-          disabled={!!busy} maxLength={6000} required={!scene} />
+          disabled={!!busy || savingScene} maxLength={6000} required={!scene} />
       </label>
-      <button type="submit" className="loose-ends-primary" disabled={!!busy || !scene && !focus.trim()}>Find opportunities</button>
+      <button type="submit" className="loose-ends-primary" disabled={!!busy || savingScene || !scene && !focus.trim()}>Find opportunities</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {(busy || notice) && <p role="status">{busy || notice}</p>}
