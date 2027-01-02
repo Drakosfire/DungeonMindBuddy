@@ -5086,12 +5086,14 @@ def test_world_inventory(application_state_dsn, monkeypatch, tmp_path, request, 
             selection = dict(action=choice,records="both",terms=["Example"] if choice=="find" else [])
             return httpx.Response(200,request=req,headers={"content-type":"text/event-stream"},text=stream(selection))
         assert not sent and body["text"]["format"]["name"] == "search_corpus_catalog"
-        assert set(body["text"]["format"]["schema"]["properties"]) == {"records", "terms"}
+        assert set(body["text"]["format"]["schema"]["properties"]) == (
+            {"target", "query"} if choice == "find" else {"records", "terms"})
         assert "Example" not in json.dumps(body) and body["tools"] == []
         sent.append(body)
         state = json.loads(body["input"][0]["content"])
         assert state == dict(action=choice, user_utterance="Check the catalog.", completed_exchanges=[])
-        args = dict(records="both", terms=["Example"] if choice == "find" else [])
+        args = (dict(target="one", query=dict(records="both", terms=["Example"]))
+                if choice == "find" else dict(records="both", terms=[]))
         return httpx.Response(200, request=req, json=dict(
             id="resp_arguments", object="response", created_at=1, status="completed",
             model=body["model"], service_tier="fast",
