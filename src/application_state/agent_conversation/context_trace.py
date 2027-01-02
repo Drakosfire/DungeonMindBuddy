@@ -494,7 +494,23 @@ ContextTraceObservation = Annotated[
 ]
 
 
+class TraceChoiceOrigin(TraceModel):
+    conversation: UUID
+    turn: UUID
+    sequence: int
+
+
+class TraceCreativeRecall(TraceModel):
+    provider_attempt_id: UUID
+    adoption_id: UUID
+    decision_sha256: str
+    reference_sha256: str
+    origins: tuple[TraceChoiceOrigin, ...]
+    selection: Literal["unique_brief_overlap_v1"] = "unique_brief_overlap_v1"
+
+
 class TraceExchange(TraceModel):
+    creative_recalls: tuple[TraceCreativeRecall, ...] = Field(default=(), exclude_if=lambda value: not value)
     saved_document: SavedDocument | SavedDraftEdit | SavedPlayEdit | SavedCombatEdit | None = Field(default=None, exclude_if=lambda value: value is None)
     user_text: str
     assistant_text: str | None

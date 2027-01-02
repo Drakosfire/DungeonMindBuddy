@@ -157,6 +157,20 @@ try {
    assert.match(await display.innerText(),/Response unavailable/)
   }
  }
+ const privateCall={provider_attempt_id:'prep',model:'luna',phase:'known_not_sent',
+  request:JSON.stringify({input:[{content:JSON.stringify({creative_reference:{adopted:'Silver mirror'}})}]})}
+ await page.locator('#load').click()
+ await page.locator('#paste').fill(JSON.stringify({schema:'buddy_trace_export_v1',calls:[privateCall],
+  trace:{schema:'dmb_turn_context_trace_v1',observations:[],exchange:{creative_recalls:[{
+   provider_attempt_id:'prep',selection:'unique_brief_overlap_v1',origins:[{sequence:2}]
+  }]}},gaps:[]}))
+ await page.locator('#parse').click()
+ await page.selectOption('#view',{label:'Step through'})
+ await page.locator('#next').click()
+ assert.match(await display.innerText(),/Origin · messages 2/)
+ assert.match(await display.innerText(),/Prepared only/)
+ assert.match(await display.innerText(),/Adopted · Silver mirror/)
+ assert.doesNotMatch(await display.innerText(),/Recorded writer input/)
  const doc={title:'Prep',sections:{s:['Encounters','Bridge']},anchors:{1:'River'}}
  let choice={operation:'move_previous_before',section_id:'s'}
  const edit={provider_attempt_id:'write',model:'writer',request:JSON.stringify({

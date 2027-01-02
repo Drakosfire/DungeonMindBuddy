@@ -671,3 +671,20 @@ it('exports Combat note location and revisions',()=>{
   expect(text).toContain('gate · east')
   expect(text).toContain('Notes 1 → Notes 2')
 })
+
+
+it('keeps private preparation attached to the authorized export and its own writer', () => {
+  const t = trace([])
+  const recall = {
+    provider_attempt_id: 'writer-id', adoption_id: 'adoption', decision_sha256: 'version',
+    reference_sha256: 'ref', selection: 'unique_brief_overlap_v1' as const,
+    origins: [{ conversation: 'original', turn: 'source', sequence: 2 }],
+  }
+  const withOrigin = {...t, exchange:{user_text:'Question', assistant_text:'Reply', creative_recalls:[recall]}}
+  expect(buddyTraceText(withOrigin)).not.toContain('writer-id')
+  const report = buddyTraceText(t, {schema:'buddy_trace_export_v1', trace:withOrigin,
+    calls:[], prompts:{}, historical_passages:[], gaps:[]})
+  expect(report).toContain('Writer request · writer-id')
+  expect(report).toContain('Conversation original · message 2 · turn source')
+  expect(report).toContain('Selection alone cannot establish use')
+})

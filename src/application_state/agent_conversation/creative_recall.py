@@ -160,14 +160,16 @@ def check_trace_access(conn, world, turn_id, conversation, executions, resolve_o
     from . import creative_store
     from .creative_capture import authorized_pair
 
+    from .context_trace import TraceChoiceOrigin, TraceCreativeRecall
+
     pins = [
-        RecallPin.model_validate_json(json.dumps(event["creative_recall"]))
+        (UUID(event["provider_attempt_id"]), RecallPin.model_validate_json(json.dumps(event["creative_recall"])))
         for execution in executions if isinstance(execution, dict)
         for event in execution.get("events", [])
         if event.get("creative_recall") is not None
     ]
     if not pins:
-        return
+        return {}
     owner = resolve_owner()
     denied = ApplicationStateNotFoundError("Trace unavailable")
     if owner.world != world or not conn.execute(
@@ -176,7 +178,8 @@ def check_trace_access(conn, world, turn_id, conversation, executions, resolve_o
         (world, turn_id, conversation, digest(owner)),
     ).fetchone():
         raise denied
-    for pin in pins:
+    inspected = {}
+    for provider, pin in pins:
         decision = creative_store.current(
             conn, owner, pin.adoption_id, lambda scope, turn: authorized_pair(conn, scope, turn)
         )
@@ -187,3 +190,14 @@ def check_trace_access(conn, world, turn_id, conversation, executions, resolve_o
         )
         if reference is None or digest(reference) != pin.reference_sha256:
             raise denied
+        inspected[provider] = TraceCreativeRecall(
+            provider_attempt_id=provider,
+            adoption_id=pin.adoption_id,
+            decision_sha256=pin.decision_sha256,
+            reference_sha256=pin.reference_sha256,
+            origins=tuple(
+                TraceChoiceOrigin(conversation=row.conversation, turn=row.turn, sequence=row.sequence)
+                for row in decision.sources
+            ),
+        )
+    return inspected
