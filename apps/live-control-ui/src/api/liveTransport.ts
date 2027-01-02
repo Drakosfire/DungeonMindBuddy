@@ -1556,6 +1556,7 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
     && exact("x-buddy-graph-current", "1") && exact("x-buddy-graph-display", "1");
   const connectionsPreview = path === "/api/live/native-graph-explorer/sessions"
     && exact("x-buddy-connections-preview", "1");
+  const sessions = path === "/api/live/native-graph-explorer/sessions";
   const receiptOutcome = path.startsWith("/api/live/graph-preview/document-receipts?")
     && exact("x-build-receipt", "outcome");
   // Do not allow local bearer/session credentials or caller identity headers into
@@ -1567,6 +1568,8 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
       || (key.toLowerCase() === "x-buddy-graph-response" && change)
       || (key.toLowerCase() === "x-buddy-graph-current" && current)
       || (key.toLowerCase() === "x-buddy-connections-preview" && connectionsPreview)
+      || (key.toLowerCase() === "x-buddy-sessions-view" && sessions
+        && exact("x-buddy-sessions-view", value) && /^[a-f0-9]{32}$/.test(value))
       || (key.toLowerCase() === "x-buddy-graph-display" && exact("x-buddy-graph-display", value)
         && ((path === "/api/live/native-graph-explorer/graph" && value === "1")
           || (change && /^[a-f0-9]{64}$/.test(value))))
@@ -1600,7 +1603,8 @@ function headerRecord(headers: HeadersInit | undefined): Record<string, string> 
     for (const [key] of headers) {
       const name = key.toLowerCase();
       if (!["x-buddy-graph-response", "x-buddy-graph-display", "x-buddy-graph-revalidation",
-        "x-buddy-graph-current", "x-buddy-connections-preview", "x-buddy-saved-discussion", "x-build-receipt"].includes(name)) continue;
+        "x-buddy-graph-current", "x-buddy-connections-preview", "x-buddy-sessions-view",
+        "x-buddy-saved-discussion", "x-build-receipt"].includes(name)) continue;
       if (seen.has(name)) repeated.add(name);
       seen.add(name);
     }

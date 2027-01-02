@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from threading import Lock
 from time import monotonic
+from uuid import uuid4
 
 from application_state.cli import assert_connection_at_head
 from application_state.graph_support import graph_support_generation
@@ -68,6 +69,13 @@ class _ViewProof:
 class _RetainedView:
     proof: _ViewProof
     response: dict
+    validator: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ViewRead:
+    body: dict | None
+    validator: str | None = None
 
 
 @dataclass(slots=True)
@@ -349,11 +357,15 @@ def _assert_current_record_view(bound, principal, head, support, stale):
         raise stale
 
 
-def read_sessions(request, principal, *, allow_preview=False):
-    return read_paths(request, principal, sessions=True, allow_preview=allow_preview)
+def read_sessions(request, principal, *, allow_preview=False, validator=None):
+    return _read_view(request, principal, sessions=True, allow_preview=allow_preview, validator=validator)
 
 
-def read_paths(request, principal, *, sessions=False, allow_preview=False):
+def read_paths(request, principal):
+    return _read_view(request, principal).body
+
+
+def _read_view(request, principal, *, sessions=False, allow_preview=False, validator=None):
     explorer._require_gm(principal)
     if isinstance(principal, HostedGuestGraphPrincipal):
         raise explorer.NativeGraphExplorerError(
@@ -374,7 +386,7 @@ def read_paths(request, principal, *, sessions=False, allow_preview=False):
         bound, principal, request, stale, sessions=sessions, allow_preview=allow_preview,
     )
     if isinstance(catalogue, dict):
-        return catalogue
+        return _ViewRead(catalogue)
     pin, index, record_head, support, roles = catalogue
     graph, relations, types = roles
     proof = None
@@ -388,10 +400,11 @@ def read_paths(request, principal, *, sessions=False, allow_preview=False):
                 proof = _ViewProof(record_head, digest, reviews_digest, sessions)
     retained = index.view
     if proof is not None and retained is not None and retained.proof == proof:
-        response = deepcopy(retained.response)
+        unchanged = retained.validator is not None and retained.validator == validator
+        response = None if unchanged else deepcopy(retained.response)
         _assert_current_record_view(bound, principal, record_head, support, stale)
         explorer._assert_binding(bound, principal, authorize_after_read=True)
-        return response
+        return _ViewRead(response, retained.validator)
 
     subjects = {}
     view = indexed_paths(graph, index.entries, world=bound["managed_world_id"],
@@ -414,7 +427,7 @@ def read_paths(request, principal, *, sessions=False, allow_preview=False):
     if proof is not None and complete and view["claims"]:
         try:
             if len(to_json(response)) <= _MAX_PRESENTATION_BYTES:
-                candidate = _RetainedView(proof, deepcopy(response))
+                candidate = _RetainedView(proof, deepcopy(response), uuid4().hex if sessions else None)
         except (TypeError, ValueError):
             # The ordinary response encoder still owns compatibility.
             pass
@@ -427,7 +440,7 @@ def read_paths(request, principal, *, sessions=False, allow_preview=False):
     explorer._assert_binding(bound, principal, authorize_after_read=True)
     if candidate is not None:
         index.view = candidate
-    return response
+    return _ViewRead(response, candidate.validator if candidate is not None else None)
 
 
 def _related(graph, claims, bound, principal, head, stale):
