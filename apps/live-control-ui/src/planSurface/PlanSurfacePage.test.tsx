@@ -4768,28 +4768,34 @@ function mockPlanAutosave(record: ReturnType<typeof mockSavedPlanForAgent>) {
     warnings: [],
     diagnostics: [],
   }));
-  const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockImplementation(async (request) => ({
+  const receipt = (title: string, revision: number): Awaited<ReturnType<typeof liveApi.savePlanEditor>> => ({
     schema_version: "dmb_tiptap_markdown_write_commit_v2",
     scope_mode: "world",
     world_id: worldId,
     document_id: record.document_id,
-    title: request.title!,
+    title,
     target_relpath: record.target_relpath!,
     target_display_path: record.target_relpath!,
-    registry_revision: request.expected_revision!,
-    committed_revision: request.expected_revision!,
-    committed_record: { ...record, title: request.title!, revision: request.expected_revision!, updated_at: committedAt },
+    registry_revision: revision,
+    committed_revision: revision,
+    committed_record: { ...record, title, revision, updated_at: committedAt },
     normalized_content_sha256: "c".repeat(64),
     writer_ok: true,
     writer_phase: "commit",
     diagnostics: [],
-  }));
-  return {prepare, commit};
+  });
+  const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockImplementation(
+    async (request) => receipt(request.title!, request.expected_revision!),
+  );
+  const singleSave = vi.spyOn(liveApi, "savePlanEditor").mockImplementation(
+    async (request) => receipt(request.title, request.expected_revision + 2),
+  );
+  return {prepare, commit, singleSave};
 }
 
 it("keeps the focused Adventure discussion reader across an unchanged autosave and retires it on navigation", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const {commit} = mockPlanAutosave(record);
+  const {singleSave} = mockPlanAutosave(record);
   let current:ReturnType<typeof useDiscussionOrigin> | undefined;
   function Reader() {
     const binding = useDiscussionOrigin("plan", "local", worldId);
@@ -4811,8 +4817,8 @@ it("keeps the focused Adventure discussion reader across an unchanged autosave a
   const pending = current!.draftReader!;
   const selection = editor.state.selection;
   await act(async () => { await vi.advanceTimersByTimeAsync(800); });
-  expect(commit).toHaveBeenCalledOnce();
-  expect(planImageHostCapture.props.revision).toBe(8);
+  expect(singleSave).toHaveBeenCalledOnce();
+  expect(planImageHostCapture.props.revision).toBe(9);
   expect(planImageHostCapture.props.savedDirty).toBe(false);
   expect(editor.state.selection.eq(selection)).toBe(true);
   expect(pending.read()).toEqual({title:"Arrival", text:"Opal Finch. The keeper waits beneath the black arch.", selection:"", truncated:false});
@@ -4825,9 +4831,9 @@ it("keeps the focused Adventure discussion reader across an unchanged autosave a
 it.each([
   {surface: "focused card", source: twoScenePlanMarkdown, delay: 350},
   {surface: "full document", source: savedAgentPlanText, delay: 700},
-])("autosaves an isolated $surface edit after $delay ms and shows the committed timestamp", async ({source, delay}) => {
+])("autosaves an isolated $surface edit after $delay ms and shows the committed timestamp", async ({surface, source, delay}) => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
-  const {prepare, commit} = mockPlanAutosave(record);
+  const {prepare, commit, singleSave} = mockPlanAutosave(record);
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
@@ -4842,16 +4848,25 @@ it.each([
   const element = editorSurface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
   await act(async () => { element.editor.commands.insertContent("The Plan is safely autosaved."); });
   await act(async () => { await vi.advanceTimersByTimeAsync(delay - 1); });
+  expect(singleSave).not.toHaveBeenCalled();
   expect(prepare).not.toHaveBeenCalled();
 
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(prepare).toHaveBeenCalledTimes(1);
-  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
+  const expectedWrite = expect.objectContaining({
     world_id: worldId,
     document_id: record.document_id,
+    expected_revision: 7,
     markdown: expect.stringContaining("The Plan is safely autosaved."),
-  }));
-  expect(commit).toHaveBeenCalledTimes(1);
+  });
+  if (surface === "focused card") {
+    expect(singleSave).toHaveBeenCalledExactlyOnceWith(expectedWrite);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  } else {
+    expect(singleSave).not.toHaveBeenCalled();
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(expectedWrite);
+    expect(commit).toHaveBeenCalledOnce();
+  }
   expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
   expect(document.querySelector(".durable-save-status time")).toHaveAttribute(
     "dateTime",
@@ -4863,7 +4878,7 @@ it.each([
 
 it("defers an isolated Plan autosave during text composition", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const {prepare, commit} = mockPlanAutosave(record);
+  const {prepare, commit, singleSave} = mockPlanAutosave(record);
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
       <VerifiedPlanPage />
@@ -4876,21 +4891,22 @@ it("defers an isolated Plan autosave during text composition", async () => {
   await act(async () => { element.editor.commands.insertContent("A native edit."); });
   const composing = vi.spyOn(element.editor.view, "composing", "get").mockReturnValue(true);
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
-  expect(prepare).not.toHaveBeenCalled();
+  expect(singleSave).not.toHaveBeenCalled();
 
   composing.mockReturnValue(false);
   await act(async () => { await vi.advanceTimersByTimeAsync(699); });
-  expect(prepare).not.toHaveBeenCalled();
+  expect(singleSave).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  expect(singleSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     markdown: expect.stringContaining("A native edit."),
   }));
-  expect(commit).toHaveBeenCalledOnce();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
 });
 
 it("keeps a typing burst together after the first saved Plan body edit", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const {prepare, commit} = mockPlanAutosave(record);
+  const {prepare, commit, singleSave} = mockPlanAutosave(record);
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
       <VerifiedPlanPage />
@@ -4904,15 +4920,61 @@ it("keeps a typing burst together after the first saved Plan body edit", async (
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   await act(async () => { element.editor.commands.insertContent(" card"); });
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(prepare).not.toHaveBeenCalled();
+  expect(singleSave).not.toHaveBeenCalled();
   await act(async () => { element.editor.commands.insertContent(" edits."); });
   await act(async () => { await vi.advanceTimersByTimeAsync(699); });
-  expect(prepare).not.toHaveBeenCalled();
+  expect(singleSave).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  expect(singleSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     markdown: expect.stringContaining("Three card edits."),
   }));
-  expect(commit).toHaveBeenCalledOnce();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("recovers an exact single-request Plan save after losing its reply", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const {prepare, commit, singleSave} = mockPlanAutosave(record);
+  singleSave.mockRejectedValueOnce(new TypeError("Plan save response lost"));
+  render(
+    <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
+      <VerifiedPlanPage />
+    </SelectedWorldProvider>,
+  );
+  const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
+  await waitFor(() => expect(screen.getByText("Saved", {exact: true})).toBeInTheDocument());
+  const element = surface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
+  vi.useFakeTimers();
+  await act(async () => { element.editor.commands.insertContent("The gate is now open. "); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Plan save response lost");
+  expect(singleSave).toHaveBeenCalledOnce();
+  const {markdown} = singleSave.mock.calls[0][0];
+  const storageKey = `dmb:world-plan-local-draft:v2:${worldId}`;
+  expect(JSON.parse(readSelectedPlanDraft(storageKey)!)).toMatchObject({
+    pending_write: {phase: "prepare", single_request: true, base_revision: 7, markdown},
+  });
+  const saved = { ...record, revision: 9, content_status: "committed" as const };
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue({
+    schema_version: "dmb_workspace_document_snapshot_v2", record: saved, markdown,
+    content_sha256: "c".repeat(64), file_fingerprint: "postgres", file_exists: true, loaded_revision: 9,
+  });
+  vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({
+    schema_version: "dmb_workspace_committed_revision_v2", scope_mode: "world",
+    world_id: worldId, campaign_id: null, kind: "plan", status: "active", title: record.title,
+    document_id: record.document_id, object_revision: 9, revision_n: 5,
+    work_revision_id: "00000000-0000-4000-8000-000000000005", markdown, content_sha256: "c".repeat(64),
+    has_divergent_working_copy: false, target_relpath: record.target_relpath,
+  });
+  fireEvent.click(screen.getByRole("button", {name: "Retry save"}));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText("Saved", {exact: true})).toBeInTheDocument();
+  expect(JSON.parse(readSelectedPlanDraft(storageKey)!)).toMatchObject({
+    pending_write: null, clean: true, revision: 9, markdown,
+  });
+  expect(singleSave).toHaveBeenCalledOnce();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(commit).not.toHaveBeenCalled();
 });
 
 it.each([false,true])("keeps edits made during an in-flight autosave dirty and saves them afterward (unfinished %s)", async unfinished => {

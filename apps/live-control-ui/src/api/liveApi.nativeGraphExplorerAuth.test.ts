@@ -1787,6 +1787,25 @@ it("replays only the original one-request Page save on hosted Buddy", async () =
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it("sends one exact Plan editor save through the hosted transport", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-only-fixture");
+  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("connection lost"));
+  const path = "/api/live/tiptap/markdown-write/plan-save";
+  const body = {world_id: "managed", document_id: "plan", title: "River gate", markdown: "Exact text", expected_revision: 4};
+
+  await expect(api.savePlanEditor(body)).rejects.toThrow("connection lost");
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({
+    method: "POST", body: JSON.stringify(body), credentials: "same-origin", redirect: "error",
+  }));
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path + "?world_id=foreign", {
+    method: "POST", body: JSON.stringify(body),
+  })).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("prepares and commits a hosted Build page containing saved artwork", async () => {
   const api = await setup();
   hostedOrigin();
