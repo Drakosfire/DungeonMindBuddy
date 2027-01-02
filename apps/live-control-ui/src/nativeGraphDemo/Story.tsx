@@ -111,6 +111,8 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const preview=g.activity==="confrontation" && g.actions.length ? g.actions.at(-1) : decisions.at(-1)??hot.at(-1)??g.highlights.at(-1);
     const warning=g.highlights.filter(id=>claims.get(id)?.modality==="warning").at(-1);
     const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
+    // Extraction order can end on an attempt or an unresolved cliffhanger.
+    const last=g.activity==="combat" ? g.members.at(-1) : undefined;
     const more=g.highlights.filter(id=>!pinned.includes(id));
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
@@ -118,7 +120,8 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {pinned.map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
+        {pinned.filter(id=>id!==last).map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
+        {last && <span className="story-preview"><strong>Last in group · </strong>{names.get(last)}</span>}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
