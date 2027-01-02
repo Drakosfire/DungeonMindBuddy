@@ -1,3 +1,4 @@
+import { handoffPhrase } from "./handoff";
 import { WorldDirectory } from "./WorldDirectory";
 import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -124,7 +125,7 @@ function Browser({graph, paths, initial:focus, inspect, select}: Pick<Props,"gra
         return c.subject_facet?.[1]===kind ||
           c.reviewed_facets?.some(([,type])=>type===(kind==="location" ? "place" : kind));
       case "organizations": return c.subject_facet?.[1]==="organization" || c.subject_facet?.[1]==="faction";
-      case "items": return c.subject_facet?.[1]==="item" || Boolean(c.semantic?.facets.length);
+      case "items": return Boolean(handoffPhrase(c)) || c.subject_facet?.[1]==="item" || Boolean(c.semantic?.facets.length);
       case "item": return Boolean(c.semantic?.facets.length);
       case "directed": return Boolean(c.semantic?.edges.length);
       case "shared": return matches.has(c.id);
@@ -159,7 +160,7 @@ function Browser({graph, paths, initial:focus, inspect, select}: Pick<Props,"gra
       {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
       {hits.length} of {cards.length} statements
       {["character","location","organizations","items","collective","creature"].includes(kind) &&
-        <span>Coverage is partial. This filter uses source categories, reviewed roles and crafting events.</span>}
+        <span>Coverage is partial. This filter uses source categories, reviewed roles and wording in crafting and handoff events.</span>}
       {paths.partial_facets && <span>Some source classifications could not be checked.</span>}
     </div>
     <div className="buddy-paths-list" key={JSON.stringify([current,query,kind,session])}>
@@ -180,6 +181,7 @@ function Browser({graph, paths, initial:focus, inspect, select}: Pick<Props,"gra
           {names.get(id)}{reviewedType(id)}{c.semantic?.facets.some(([rid])=>rid===id) && <small> Item</small>}
         </button>;
         return <article key={c.id}>
+          {handoffPhrase(c) && <div>Handoff wording · <strong>{handoffPhrase(c)}</strong> · Current ownership unspecified</div>}
           <div className="buddy-paths-meta">{[c.session && "Session "+c.session, c.kind==="reference" ? c.category : c.kind==="link" ? "Historical link" : "Event",c.standing,c.modality,c.uncertainty].filter(v=>v && v!=="?").join(" · ")}</div>
           {edges.length ? <div className="buddy-paths-reading">
             <div className="buddy-paths-meta">Derived from this statement</div>
