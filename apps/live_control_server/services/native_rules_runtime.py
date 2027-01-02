@@ -488,8 +488,8 @@ class NativeRulesRuntime:
                     preview(result.assistant_text)
                 complete = (self.adapter.service.complete_pending_native_base_turn if pending
                     else self.adapter.service.complete_native_base_turn)
-                from .world_experiment import creative_scope
-                scope = creative_scope(self.adapter) if shared and not pending else None
+                from .world_experiment import creative_access
+                scope = creative_access(self.adapter) if shared and not pending else None
                 return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,
                     **({"decision_scope": scope} if scope else {}),
                     **({'work_proof': work_proof} if shared else {}),

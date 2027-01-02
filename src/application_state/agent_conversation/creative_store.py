@@ -132,7 +132,8 @@ def lineage(conn, scope: Scope, adoption: UUID, authorize: Authorize) -> tuple[D
         if row[1] != "completed":
             return tuple(chain)
         opening = repository.get_turn(conn, scope.world, row[0])
-        if opening is None:
+        # A later offer can depend on any passage in the opening.
+        if opening is None or (decision.sources[0].sequence != 1 and authorize(scope, opening) is None):
             return ()
         _, base, _ = prior_base(opening)
         execution = getattr(base, "graph_context_execution", None)

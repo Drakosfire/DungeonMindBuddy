@@ -84,7 +84,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert reopened == original and restored == exchanges
 
 
-@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
+@pytest.mark.parametrize("case", ["grounded", "correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
                                   "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
@@ -120,7 +120,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     recap_campaign_id="managed", recap_session=19).page.object_revision
             origin = dict(work=dict(kind="build", object_id=str(page.document_id),
                 expected_revision=revision, expected_content_sha256=sha256(page_text.encode()).hexdigest()))
-        lookup = fresh and case == "lookup"
+        source_offer = case == "grounded" and message == offer
+        lookup = (fresh and case == "lookup") or source_offer
         optional = fresh and case.startswith("optional")
         packets = []
         pages = []
@@ -195,6 +196,9 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             assert result.status_code == 200, result.text[-400:]
             current = service.get_world_pointer(world).active_conversation_id
             rows = service.list_turns(world, current)
+            if source_offer:
+                assert "silver bell" in rows[-1].assistant_text
+                return current
             if lookup:
                 assert len(packets) == 3, ([json.loads(b)["text"]["format"]["name"] for b in packets], result.text[-600:])
                 first, review, final = map(json.loads, packets)
@@ -235,7 +239,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
                 assert ("creative_reference" in payload["instructions"]) == bool(expected)
                 assert [tool["name"] for tool in payload["tools"]] == (["read_source"] if optional else [])
-                if expected:
+                if expected and case != "grounded":
                     from application_state.agent_conversation import creative_recall
                     from application_state.errors import ApplicationStateConflictError
                     import psycopg
@@ -266,12 +270,48 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             return current
 
         with monkeypatch.context() as patch:
-            return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if fresh and not origin else "build",
+            return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if source_offer or (fresh and not origin) else "build",
                 "native_pages" if lookup else "direct", request, retry_probe=inspect, message_override=message,
                 experiment=(profile, packets, None), creative_answer=answer,
                 saved_origin=origin, real_saved_page=bool(origin), native_pages=pages, review_move="finish" if lookup else None,
                 first_read="read" if lookup else "prose" if optional else None,
                 writer_segments=None if lookup else [dict(kind="discussion", text=reply)])
+
+    if case == "grounded":
+        from types import SimpleNamespace
+        import psycopg
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from apps.live_control_server.routes import agent, conversation_library as api
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+        lane = request.getfixturevalue("source_lane")
+        monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+        monkeypatch.setattr("apps.live_control_server.services.managed_world_graph_projection.resolve_managed_source_identity",
+                            lambda world: lane.bound)
+        offer = "At the harbor festival, what did Névé hide?"
+        send(offer, "")
+        initial = dict(adopted="silver bell procession", rejected=[], unresolved=[])
+        send("Use that silver bell in a procession.", "Agreed.", change=("adopt", initial))
+        cold = send(question, "The bell rings.", fresh=True, expected=initial)
+        with psycopg.connect(application_state_dsn) as conn:
+            turn_id, = conn.execute("SELECT turn_id FROM agent.turn WHERE conversation_id=%s", (cold,)).fetchone()
+        app = FastAPI()
+        app.include_router(api.router)
+        app.include_router(agent.router, prefix="/api/live")
+        user = SimpleNamespace(subject="test", role="gm", auth_method="local_operator")
+        for mod in (agent, api):
+            monkeypatch.setattr(mod, "enforce_native_graph_gm", lambda _: user)
+        path = f"/api/live/agent/worlds/managed/conversation/turns/{turn_id}/context-trace"
+        listing = "/api/live/agent/worlds/managed/conversations/creative-decisions"
+        with TestClient(app) as client:
+            assert len(client.get(listing).json()["choices"]) == 1
+            assert client.get(path).status_code == 200
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("UPDATE content.page_metadata SET visibility_state='player_safe'")
+            assert client.get(listing).json()["choices"] == []
+            assert client.get(path).status_code == 404
+        send(question, "A crowd gathers.", fresh=True)
+        return
 
     original = send(offer, "A bronze kite or a singing lantern.")
     send("Keep the second, drop the kite, leave the maker open.",

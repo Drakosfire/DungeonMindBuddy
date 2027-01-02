@@ -31,7 +31,7 @@ def authorized_pair(conn, scope, turn, *, grounding=None):
         or card is not None
         or not isinstance(execution, SurfaceNativeExecutionV1)
         or type(execution.policy.action) is not NativeWorldActionV1
-        or not (direct_selection(execution) or current(conn, scope, execution, grounding))
+        or not (direct_selection(execution) or (envelope.sequence == 1 and current(conn, scope, execution, grounding)))
     ):
         return None
     intent = execution.policy.action.intent
@@ -91,6 +91,11 @@ def record(conn, turn, scope: Scope, proof):
 
 
 def _record(conn, turn, scope, proof):
+    from .creative_grounding import Grounding
+
+    access = scope if isinstance(scope, Grounding) else None
+    if access:
+        scope = access.scope
     body = strict_json(proof.prepared_request_json)
     if body.get("text", {}).get("format", {}).get("name") != FORMAT:
         return
@@ -100,19 +105,19 @@ def _record(conn, turn, scope, proof):
     )
     if proposal is None:
         return
-    access = DialogueAccess()
+    dialogue = DialogueAccess()
     pairs, _, _ = repository.opening_pairs(
         conn,
         scope.world,
         turn.conversation_id,
         before_sequence=turn.sequence,
-        access=access,
+        access=dialogue,
     )
-    if access.inputs or list(dialogue_messages(pairs)) != messages:
+    if dialogue.inputs or list(dialogue_messages(pairs)) != messages:
         return
 
     def authorize(scope, row):
-        return authorized_pair(conn, scope, row)
+        return authorized_pair(conn, scope, row, grounding=access)
 
     # The producer saw every pair. Do not extract from a mixed-owner thread
     # even when its chosen exchange would be eligible on its own.

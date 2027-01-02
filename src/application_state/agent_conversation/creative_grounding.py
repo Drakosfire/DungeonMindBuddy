@@ -74,7 +74,7 @@ def current(conn, scope: Scope, execution, access: Grounding | None) -> bool:
                     or page.content_sha256 != catalog.source.revision.content_sha256
                     or str(UUID(page.document_id)) != page.document_id):
                 return False
-        except ValueError:
+        except (PermissionError, ValueError):
             return False
         pages.append(page)
     return conn.execute(

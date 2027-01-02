@@ -82,7 +82,7 @@ def _destination(conn, turn, *, lock):
     ).fetchone() is not None
 
 
-def select(conn, turn, *, scope: Scope | None = None, lock_destination=False):
+def select(conn, turn, *, scope: Scope | None = None, lock_destination=False, access=None):
     """Match a topic in the GM's original brief, never the assistant's suggestions.
 
     Require corroboration beyond a single shared word. Ambiguous best matches
@@ -124,7 +124,7 @@ def select(conn, turn, *, scope: Scope | None = None, lock_destination=False):
     for adoption, payload, owner, score in rows:
         if best is not None and score < best_score:
             break
-        match = _authorized(conn, scope, adoption, payload, owner)
+        match = _authorized(conn, scope, adoption, payload, owner, access)
         if match is not None:
             if best is not None:
                 return None
@@ -132,7 +132,7 @@ def select(conn, turn, *, scope: Scope | None = None, lock_destination=False):
     return best
 
 
-def _authorized(conn, scope, adoption, payload, owner):
+def _authorized(conn, scope, adoption, payload, owner, access):
     from . import creative_store
     from .creative_capture import authorized_pair
     from .creative_decisions import Decision
@@ -142,7 +142,7 @@ def _authorized(conn, scope, adoption, payload, owner):
     if digest(original) != owner or (scope is not None and scope != original):
         return None
     current = creative_store.current(
-        conn, original, adoption, lambda owner, row: authorized_pair(conn, owner, row)
+        conn, original, adoption, lambda owner, row: authorized_pair(conn, owner, row, grounding=access)
     )
     if current is None:
         return None
@@ -161,7 +161,7 @@ def _authorized(conn, scope, adoption, payload, owner):
     ), reference
 
 
-def bind(turn, execution, scope, resumed):
+def bind(turn, execution, scope, resumed, *, access=None):
     from application_state.unit_of_work import checked_unit_of_work
 
     pin = getattr(resumed, "creative_recall", None)
@@ -170,7 +170,7 @@ def bind(turn, execution, scope, resumed):
     if scope is not None and eligible(execution):
         try:
             with checked_unit_of_work() as conn:
-                selected = select(conn, turn, scope=scope)
+                selected = select(conn, turn, scope=scope, access=access)
         except (DataError, ValueError):
             # Oversized lexical vectors or invalid optional rows grant no context.
             # A previously authorized request must still match its original bytes.
@@ -183,8 +183,8 @@ def bind(turn, execution, scope, resumed):
     return None
 
 
-def verify(conn, turn, pin):
-    selected = select(conn, turn, lock_destination=True)
+def verify(conn, turn, pin, *, access=None):
+    selected = select(conn, turn, lock_destination=True, access=access)
     if not selected or selected[0] != pin:
         raise ApplicationStateConflictError(
             "Creative decision changed before authorization"
@@ -207,7 +207,11 @@ def check_trace_access(conn, world, turn_id, conversation, executions, resolve_o
     ]
     if not pins:
         return {}
+    from .creative_grounding import Grounding
     owner = resolve_owner()
+    access = owner if isinstance(owner, Grounding) else None
+    if access:
+        owner = access.scope
     denied = ApplicationStateNotFoundError("Trace unavailable")
     if owner.world != world or not conn.execute(
         """SELECT 1 FROM agent.creative_origin
@@ -218,7 +222,7 @@ def check_trace_access(conn, world, turn_id, conversation, executions, resolve_o
     inspected = {}
     for provider, pin in pins:
         decision = creative_store.current(
-            conn, owner, pin.adoption_id, lambda scope, turn: authorized_pair(conn, scope, turn)
+            conn, owner, pin.adoption_id, lambda scope, turn: authorized_pair(conn, scope, turn, grounding=access)
         )
         if decision is None or digest(decision) != pin.decision_sha256:
             raise denied
