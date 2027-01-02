@@ -201,3 +201,23 @@ it("wraps only contiguous unchanged passages and exposes the individual scenes o
   expect(screen.queryByText("Related passages")).toBeNull();
   expect(screen.getByText(/1 group · 1 event/)).toBeVisible();
 });
+
+it("only suggests repeated alternating actor labels and excludes targets",async()=>{
+  const {SceneTracks,alternating}=await import("./SceneTracks");
+  const row=(...names:string[])=>new Map(names.map(n=>[n,[n]]));
+  expect(alternating([row("a"),row("a","b"),row("a"),row("b")])).toBeUndefined();
+  const members=["0","1","2","3"];
+  const chapter={campaign:"east-c1",session:1,source:"s",links:[],
+    segments:members.map(id=>({id,members:[id],actions:[],activity:"scene",activities:[],highlights:[],reason:"shared passage"})),
+    positions:Object.fromEntries(members.map((id,index)=>[id,{line:index+1,scene:"Hall",order:id,index}]))};
+  const claims:Paths["claims"]=members.map((id,i)=>({id,kind:"event",session:1,standing:"reported",
+    modality:"attempt",predicate:"tries",category:null,uncertainty:null,roles:[[i%2?"b":"a","actor",0],["x","target",0]]}));
+  const go=vi.fn();
+  render(<SceneTracks chapter={chapter} sections={chapter.segments} names={new Map([["a","A"],["b","B"],["x","X"]])}
+    claims={new Map(claims.map(c=>[c.id,c]))} go={go}/>);
+  fireEvent.click(screen.getByText("Compare actors · alternating scenes"));
+  expect(await screen.findByLabelText("Actor 1")).toHaveValue("A");
+  expect(screen.queryByText("X")).toBeNull();
+  fireEvent.click(screen.getByText("tries · 2"));
+  expect(go).toHaveBeenCalledWith("2");
+});
