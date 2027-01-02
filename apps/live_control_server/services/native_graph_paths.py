@@ -89,8 +89,9 @@ _retained_roles = RoleGraphReadCache()
 
 
 def _support(bound):
-    return graph_support_generation(bound["managed_world_id"], bound["native_world_id"],
-                                    bound["binding_version"])
+    return graph_support_generation(
+        bound["managed_world_id"], bound["native_world_id"], bound["binding_version"], exclude_world_purge=True,
+    )
 
 
 def _matches_record_head(pinned, observed):
