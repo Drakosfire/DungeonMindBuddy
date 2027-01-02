@@ -637,7 +637,7 @@ function creativeRecall(box,call,body){
   const values=Array.isArray(choice[key])?choice[key]:[choice[key]]
   for(const text of values)if(typeof text==='string')element(box,'p',title+' · '+text,'prose')
  }
- element(box,'small','Compare with the reply below. Presence in the request establishes neither use nor an event in play.')
+ if(call.phase!=='known_not_sent')element(box,'small','Compare with the reply below. Presence in the request establishes neither use nor an event in play.')
 }
 function inspectModel(box,s){
  const {call,body,output}=s
@@ -840,6 +840,7 @@ function renderStep(s,mode,parent=$('display')){
    element(box,'p','Buddy prepared this request locally. The provider never received it.')
    element(box,'p',[Number.isFinite(c.elapsed_ms)?Math.round(c.elapsed_ms)+' ms local preparation':null,c.provider_attempt_id].filter(Boolean).join(' · '),'note')
    if(mode==='Performance')return
+   creativeRecall(box,c,s.body)
    if(s.body?.state?.user_utterance)element(box,'blockquote',s.body.state.user_utterance)
    if(mode==='History')history(box,s.body,c)
    else if(s.body)detail(box,'Prepared input · not sent',s.body)
@@ -878,6 +879,7 @@ function renderStep(s,mode,parent=$('display')){
    if(q?.instructions)element(more,'p',q.instructions)
    if(v?.confidence!=null)element(more,'p','Reported confidence · '+v.confidence)
    element(more,'p','Provider attempt · '+c.provider_attempt_id,'note')
+   creativeRecall(box,c,s.body)
    if(s.body?.state?.user_utterance)element(box,'blockquote',s.body.state.user_utterance)
    const prior=exchanges(s.body)
    if(prior?.length)fold(box,'History · '+prior.length+(prior.length===1?' earlier exchange':' earlier exchanges'),node=>history(node,s.body,c))
