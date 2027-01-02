@@ -10544,6 +10544,11 @@ def test_graph_paths_index_retains_only_the_matching_key(monkeypatch):
     assert cache.reuse_ready("advanced", lambda old: old == "other") is None
     assert cache.reuse_ready("advanced", lambda old: old == "owner") == (first, ready_at)
     assert cache.reuse_ready("later", lambda old: old == "owner") == (first, ready_at)
+    empty = cache.read("empty World", build, empty=True)
+    assert cache.read("empty World", build, empty=True) == empty
+    assert cache.reuse_ready("advanced empty", lambda old: old == "empty World", empty=True) == empty
+    assert cache.reuse_ready("advanced empty", lambda old: old == "empty World") is None
+    assert cache.read("owner", build) == (first, ready_at)
     assert cache.read("other", build)[0] is not cache.read("owner", build)[0]
     assert cache.read(None, build)[0] is not cache.read(None, build)[0]
     with pytest.raises(ValueError):
@@ -10566,6 +10571,8 @@ def test_graph_paths_overlapping_owner_reads_share_work():
         first = workers.submit(cache.read, "scope", build)
         assert started.wait(5)
         assert cache.reuse_ready("later", lambda _: pytest.fail("catalogue is unfinished")) is None
+        empty = cache.read("empty", object, empty=True)
+        assert cache.read("empty", object, empty=True) == empty
         second = workers.submit(cache.read, "scope", build)
         finish.set()
         assert first.result() == second.result()
