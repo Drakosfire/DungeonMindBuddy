@@ -468,6 +468,7 @@ def hosted(monkeypatch, request):
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
             ("POST", f"{EXPLORER}/find"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/find")],
             ("POST", f"{EXPLORER}/paths"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/paths")],
+            ("POST", f"{EXPLORER}/sessions"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/sessions")],
             ("POST", f"{EXPLORER}/recent-connections"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/recent-connections")],
             ("POST", f"{EXPLORER}/create-context"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/create-context")],
             ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
@@ -712,6 +713,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/tiptap/markdown-write/prepare"): access.resolve_hosted_build_page,
             ("POST", "/api/live/tiptap/markdown-write/commit"): access.resolve_hosted_build_page,
             ("POST", "/api/live/tiptap/markdown-write/page-save"): access.resolve_hosted_authored_page_save,
+            ("POST", "/api/live/tiptap/markdown-write/plan-save"): access.resolve_hosted_plan_editor_save,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/prepare"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/confirm"): access.resolve_hosted_build_pdf_world,
             ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): access.resolve_hosted_conversation_world,
@@ -4217,6 +4219,85 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
             patch.setattr(content_service.repo, "get_work_revision", transfer_after_read)
             assert hosted.client.request("POST", f"{editor}/commit", json=commit_title).status_code == 403
         assert hosted.client.request("GET", snapshot_path).json()["record"]["title"] == "After"
+
+
+def test_hosted_plan_editor_save_preserves_exact_revisions(hosted, application_state_dsn, monkeypatch):
+    from fastapi import HTTPException
+
+    from application_state.content import service as content
+    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.routes import live as live_routes
+    from apps.live_control_server.services import tiptap_markdown_write
+
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
+    plan = content.create_world_plan(title="River gate", world_id="managed")
+    document_id = str(plan.work_object_id)
+    original = "# River gate\n\nThe gate is closed.\n"
+    base, first = content.commit_plan(
+        document_id, original, expected_revision=plan.object_revision, expected_world_id="managed",
+    )
+    path = "/api/live/tiptap/markdown-write/plan-save"
+    snapshot = f"/api/live/workspace-documents/{document_id}/snapshot"
+    committed = f"/api/live/workspace-documents/{document_id}/committed-revision"
+    edited = "# River gate\n\nThe gate is open.\n"
+    body = {
+        "world_id": "managed", "document_id": document_id, "title": plan.title,
+        "markdown": edited, "expected_revision": base.object_revision,
+    }
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "world_id": "foreign"}).status_code == 403
+    assert hosted.client.request("POST", path + "?world_id=managed", json=body).status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "expected_revision": base.object_revision + 1}).status_code == 409
+
+    observations = []
+    save_editor = live_routes.save_plan_editor
+
+    def observe_save(**kwargs):
+        with observe_storage() as metrics:
+            result = save_editor(**kwargs)
+        observations.append(metrics)
+        return result
+
+    with monkeypatch.context() as observe:
+        observe.setattr(live_routes, "save_plan_editor", observe_save)
+        save = hosted.client.request("POST", path, json=body)
+    assert save.status_code == 200, save.text
+    assert len(observations) == 1
+    assert observations[0]["connection"].count == 2
+    receipt = save.json()
+    assert receipt["registry_revision"] == receipt["committed_revision"] == base.object_revision + 2
+    assert receipt["revision_n"] == first.revision_n + 1
+    readback = hosted.client.request("GET", committed).json()
+    assert (readback["markdown"], readback["work_revision_id"], readback["object_revision"]) == (
+        edited, receipt["work_revision_id"], receipt["committed_revision"],
+    )
+    assert hosted.client.request("POST", path, json=body).status_code == 409
+
+    next_markdown = edited + "\nAn interrupted edit.\n"
+    next_save = {**body, "expected_revision": receipt["committed_revision"], "markdown": next_markdown}
+    prepare = tiptap_markdown_write._prepare_plan_postgres
+    with monkeypatch.context() as transfer:
+        def prepare_then_revoke(**kwargs):
+            prepared = prepare(**kwargs)
+
+            def deny_previous_owner(*_):
+                raise HTTPException(403, detail="World owner changed")
+
+            transfer.setattr(access, "_require_world_owner", deny_previous_owner)
+            return prepared
+
+        transfer.setattr(tiptap_markdown_write, "_prepare_plan_postgres", prepare_then_revoke)
+        denied = hosted.client.request("POST", path, json=next_save)
+        assert denied.status_code == 403, denied.text
+
+    pending = hosted.client.request("GET", snapshot).json()
+    assert pending["loaded_revision"] == receipt["committed_revision"] + 1
+    assert pending["markdown"] == next_markdown
+    assert pending["record"]["content_status"] == "draft"
+    existing_revision = hosted.client.request("GET", committed).json()
+    assert existing_revision["work_revision_id"] == receipt["work_revision_id"]
+    assert existing_revision["markdown"] == edited
+    assert existing_revision["has_divergent_working_copy"]
 
 
 def test_hosted_owner_creates_lists_and_reopens_plan(hosted, application_state_dsn):
@@ -10248,6 +10329,7 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     assert response.json()["claims"] == []
     assert response.json()["scope"]["revision_id"] == revision
     assert "no-store" in response.headers["cache-control"]
+    assert "content-encoding" not in response.headers
 
     def revoke(bound):
         x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
@@ -10258,8 +10340,72 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     assert denied.status_code == 403 and "claims" not in denied.json()
 
 
+@pytest.mark.parametrize("route", ["paths", "sessions"])
+def test_graph_owner_views_negotiate_lossless_gzip(hosted, monkeypatch, route):
+    from apps.live_control_server.services import native_graph_paths
+
+    binding = hosted.lane.bound
+    revision = hosted.lane.repo.get_head(binding["native_world_id"]).head_revision_id
+    body = {"managed_world_id": "managed"}
+    if route == "paths":
+        body.update(
+            native_world_id=binding["native_world_id"],
+            binding_version=3,
+            revision_id=revision,
+        )
+    context = SimpleNamespace(
+        head=SimpleNamespace(revision_id=revision, source_epoch=1),
+        database=None, projection="owner", domain=None, profile=None,
+    )
+    monkeypatch.setattr(native_graph_paths, "_retained", native_graph_paths._LastIndex())
+    monkeypatch.setattr(native_graph_paths.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(native_graph_paths, "_support", lambda _: "active")
+    monkeypatch.setattr(
+        native_graph_paths, "read_visible_record_facts",
+        lambda *args, **kwargs: SimpleNamespace(head=context.head, assertions=()),
+    )
+    monkeypatch.setattr(native_graph_paths, "_roles", lambda _: (SimpleNamespace(claims={}), None, {}))
+    summary = "Évidence and terms. " * 1500
+    monkeypatch.setattr(native_graph_paths, "project_narrative", lambda *_: {"summary": summary})
+
+    def read(encodings, **kwargs):
+        return hosted.client.post(
+            route, json=body, headers={"Accept-Encoding": encodings}, **kwargs,
+        )
+
+    identity = read("identity")
+    assert identity.status_code == 200, identity.text
+    assert identity.json()["narrative"] == {"summary": summary}
+    assert "no-store" in identity.headers["cache-control"]
+    assert "content-encoding" not in identity.headers
+
+    for encodings in ("br, GZip", "*;q=0.5", "gzip;q=0.6, identity;q=0.4"):
+        compressed = read(encodings)
+        assert compressed.status_code == 200
+        assert compressed.content == identity.content
+        assert compressed.headers["content-type"] == identity.headers["content-type"]
+        assert compressed.headers["content-encoding"] == "gzip"
+        assert int(compressed.headers["content-length"]) < len(identity.content) // 2
+        assert "accept-encoding" in compressed.headers["vary"].lower()
+        assert compressed.headers["cache-control"] == identity.headers["cache-control"]
+
+    for encodings in ("", "x-gzip-other", "gzip;q=0,*;q=1", "gzip;q=0.2, identity;q=1", "gzip, gzip;q=0"):
+        response = read(encodings)
+        assert response.status_code == 200
+        assert response.content == identity.content
+        assert "content-encoding" not in response.headers
+        assert "accept-encoding" in response.headers["vary"].lower()
+
+    denied = read("gzip", session="other-session")
+    assert denied.status_code == 403
+    assert "content-encoding" not in denied.headers
+    assert "narrative" not in denied.json()
+
+
 def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
+    from dataclasses import replace
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
     from unittest.mock import Mock
 
     monkeypatch.setattr(service, "_retained", service._LastIndex())
@@ -10268,8 +10414,10 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     bound = hosted.lane.bound
     body = dict(managed_world_id="managed", native_world_id=bound["native_world_id"],
                 binding_version=3, revision_id="revision")
-    context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
-                              database=None, projection="owner", domain=None, profile=None)
+    initial_head = RecordHead(bound["native_world_id"], "revision", "schema", None, None, 1)
+    context = SimpleNamespace(head=initial_head, database=object(), projection="owner", domain=None, profile=None)
+    proof = Mock(return_value=False)
+    monkeypatch.setattr(service, "record_source_release_is_current", proof)
     monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
     monkeypatch.setattr(service.inspection, "presentation_records", Mock(side_effect=AssertionError))
     roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
@@ -10280,7 +10428,7 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
         assert not authorize(None, query, "other")
         assert query.predicates == {"dnd5e:summary", "dnd5e:name", "dnd5e:associated_with"}
         assert query.root_metadata_schema == "dungeonbuddy.domain_metadata:world_context_v1"
-        assert query.literal_text_predicates == {"dnd5e:name"}
+        assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
         return SimpleNamespace(head=context.head, assertions=())
 
     facts = Mock(side_effect=read)
@@ -10306,19 +10454,40 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     assert facts.call_count == 2
 
     def change_source(_):
-        context.head = SimpleNamespace(revision_id="revision", source_epoch=2)
+        context.head = replace(initial_head, source_epoch=2)
         return SimpleNamespace(claims={}), None, {}
 
     roles.side_effect = change_source
+    proof.assert_not_called()
     assert hosted.client.post("paths", json=body).status_code == 409
+    proof.assert_called_once_with(context.database, space_id=initial_head.space_id, acquired_epoch=1)
+
+    proof.return_value = True
+    context.head = initial_head
+    assert hosted.client.post("paths", json=body).json() == response.json()
+
+    def change_revision(_):
+        context.head = replace(initial_head, revision_id="new", source_epoch=2)
+        return SimpleNamespace(claims={}), None, {}
+
+    context.head = initial_head
+    proof.reset_mock()
+    roles.side_effect = change_revision
+    assert hosted.client.post("paths", json=body).status_code == 409
+    proof.assert_not_called()
 
 
 def test_graph_paths_only_open_pinned_spans(monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
+    from dataclasses import replace
+    from dungeonmind.infrastructure.postgres.record_head import RecordHead
     from types import SimpleNamespace as NS
+    from unittest.mock import Mock
 
-    head = NS(space_id="world", revision_id="revision", source_epoch=4)
-    context = NS(head=head, domain="domain")
+    head = RecordHead("world", "revision", "schema", None, None, 4)
+    context = NS(head=head, domain="domain", database=object())
+    proof = Mock(return_value=False)
+    monkeypatch.setattr(service, "record_source_release_is_current", proof)
     keys = ("first", "missing", "other")
     catalog = NS(source_authority_epoch=4, sources=[
         NS(origin=NS(object_id="document"), evidence_ref_ids=keys),
@@ -10341,9 +10510,21 @@ def test_graph_paths_only_open_pinned_spans(monkeypatch):
     assert service._passages(keys, {}, None, head, ValueError()) == {
         "first": service.Passage("document", "A"),
     }
+    context.head = replace(head, source_epoch=5)
     catalog.source_authority_epoch = 5
     with pytest.raises(ValueError):
         service._passages(keys, {}, None, head, ValueError())
+    proof.assert_called_once_with(context.database, space_id="world", acquired_epoch=4)
+    proof.return_value = True
+    assert service._passages(keys, {}, None, head, ValueError()) == {
+        "first": service.Passage("document", "A"),
+    }
+
+    catalog.source_authority_epoch = 4
+    proof.reset_mock()
+    with pytest.raises(ValueError):
+        service._passages(keys, {}, None, head, ValueError())
+    proof.assert_not_called()
 
 
 def test_graph_paths_index_rechecks_authority_and_expires(monkeypatch):
@@ -10398,3 +10579,91 @@ def test_private_creative_library_owner(hosted, application_state_dsn, monkeypat
     assert hosted.client.request("POST", target, json=change, origin=None).status_code == 403
     assert hosted.client.request("POST", target, json=change, session="other-session").status_code == 403
     assert hosted.client.request("POST", target, json=change).status_code == 409
+
+
+@pytest.mark.parametrize("first", ["paths", "sessions"])
+def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeypatch, first):
+    from apps.live_control_server.services import native_graph_paths as service
+    from unittest.mock import Mock
+
+    body = {"managed_world_id": "managed"}
+    path_body = {**body, "native_world_id": hosted.lane.bound["native_world_id"],
+                 "binding_version": 3, "revision_id": "revision"}
+    context = SimpleNamespace(head=SimpleNamespace(revision_id="revision", source_epoch=1),
+                              database=None, projection="owner", domain=None, profile=None)
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    roles = Mock(return_value=(SimpleNamespace(claims={}), None, {}))
+    monkeypatch.setattr(service, "_roles", roles)
+    support = ["start"]
+    monkeypatch.setattr(service, "_support", lambda _: support[0])
+    unlisted = SimpleNamespace(
+        subject_entity_id="unlisted", predicate="dnd5e:summary",
+        value=SimpleNamespace(kind="literal", value="Admitted summary outside reviewed claims"),
+        metadata=SimpleNamespace(
+            scope=(), evidence_ref_ids=("proof",), claim_mode="asserted", epistemic_basis="observed",
+            domain_metadata=(SimpleNamespace(
+                schema_term=service.CORPUS_CONTEXT_SCHEMA, payload={"schema": "dmb_corpus_claim_v1"},
+            ),),
+        ),
+    )
+
+    def read(database, *, query, authorize, request, **kwargs):
+        assert authorize(None, query, request)
+        assert not authorize(None, query, "other")
+        if support[0] is None:
+            assert query.literal_text_predicates == {"dnd5e:name"}
+            assert not authorize(None, service._SHARED_QUERY, request)
+        else:
+            assert query.literal_text_predicates == {"dnd5e:name", "dnd5e:summary"}
+            assert not authorize(None, service._QUERY, request)
+        return SimpleNamespace(head=context.head, assertions=(unlisted,))
+
+    facts = Mock(side_effect=read)
+    monkeypatch.setattr(service, "read_visible_record_facts", facts)
+    post = hosted.client.post
+    assert post("sessions", json=body, session="other-session").status_code == 403
+    assert post("sessions", json=body, origin="https://foreign.example.test").status_code == 403
+    assert post("sessions", json={**body, "revision_id":"old"}).status_code in (403, 422)
+    facts.assert_not_called()
+    payloads = {"paths": path_body, "sessions": body}
+    for route in (first, "sessions" if first == "paths" else "paths"):
+        reply = post(route, json=payloads[route])
+        assert reply.status_code == 200, reply.text
+        assert "no-store" in reply.headers["cache-control"]
+        assert reply.json()["scope"]["revision_id"] == "revision"
+        assert "Admitted summary outside reviewed claims" not in reply.text
+        if route == "sessions":
+            assert reply.json()["schema"] == "dmb_native_sessions_v1"
+            assert reply.json()["labels"] == {}
+        else:
+            assert reply.json()["schema"] == "dmb_native_graph_paths_v1"
+            assert "labels" not in reply.json()
+
+    assert facts.call_count == 1 and roles.call_count == 2
+    assert post("sessions", json=body, session="other-session").status_code == 403
+    assert facts.call_count == 1
+
+    def revoke(_):
+        support[0] = "changed"
+        return SimpleNamespace(claims={}), None, {}
+
+    roles.side_effect = revoke
+    assert post("sessions", json=body).status_code == 409
+    assert facts.call_count == 1
+    support[0] = None
+    assert post("sessions", json=body).status_code == 409
+    assert facts.call_count == 1
+    roles.side_effect = None
+    assert post("paths", json=path_body).status_code == 200
+    assert facts.call_count == 2
+
+
+def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
+    from apps.live_control_server.services.native_graph_paths import _visible_labels
+    claims = [{"id":"claim", "roles":[("actor", "actor", 0)]}]
+    labels = {"claim":{"reported"}, "actor":{"Scout"}, "excluded":{"unrelated"}}
+    assert _visible_labels(claims, labels, ValueError()) == {"claim":"reported", "actor":"Scout"}
+    for values in [set(), {" "}, {"Scout", "Someone"}]:
+        with pytest.raises(ValueError):
+            _visible_labels(claims, {**labels, "actor":values}, ValueError())

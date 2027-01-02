@@ -180,6 +180,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_recap_correction,
     resolve_hosted_recap_selection,
     resolve_hosted_authored_page_save,
+    resolve_hosted_plan_editor_save,
     resolve_hosted_build_page,
     resolve_hosted_build_native_source,
     resolve_hosted_statblock_inventory,
@@ -274,6 +275,7 @@ PDF_STATBLOCK_REVIEW_PATH = f"{PDF_STATBLOCK_REVIEWS_PATH}/{{review_id}}"
 
 _PLAN_INVENTORY_PATH = "/api/live/workspace-documents/world-plans/page"
 _GRAPH_SAVE_TIMING_PATHS = (f"{EXPLORER_PREFIX}/prepare", f"{EXPLORER_PREFIX}/confirm")
+_GRAPH_VIEW_PATHS = (f"{EXPLORER_PREFIX}/paths", f"{EXPLORER_PREFIX}/sessions")
 HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/worlds/{world_id}/creative-direction"): resolve_hosted_conversation_world,
     ("GET", "/api/live/worlds/{world_id}/creative-direction/history"): resolve_hosted_conversation_world,
@@ -614,6 +616,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/tiptap/markdown-write/prepare"): resolve_hosted_build_page,
     ("POST", "/api/live/tiptap/markdown-write/commit"): resolve_hosted_build_page,
     ("POST", "/api/live/tiptap/markdown-write/page-save"): resolve_hosted_authored_page_save,
+    ("POST", "/api/live/tiptap/markdown-write/plan-save"): resolve_hosted_plan_editor_save,
     ("POST", "/api/live/graph-preview/extraction-runs"): resolve_hosted_build_extraction,
     ("POST", "/api/live/graph-preview/document-processing"): resolve_hosted_build_extraction,
     ("POST", "/api/live/graph-preview/build-recap-launches"): resolve_hosted_build_extraction,
@@ -646,6 +649,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", f"{EXPLORER_PREFIX}/graph"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/find"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/paths"): resolve_hosted_explorer_world,
+    ("POST", f"{EXPLORER_PREFIX}/sessions"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/recent-connections"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/create-context"): resolve_hosted_explorer_world,
     ("POST", f"{EXPLORER_PREFIX}/mentions/search"): resolve_hosted_explorer_world,
@@ -796,6 +800,7 @@ class HostedRequestTiming:
         headers_at = None
         timing = None
         read = None
+        graph_view_headers = None
         if scope["method"] == "POST" and scope["path"] == "/api/live/agent/turn":
             timing = AgentTurnHttpTiming(started)
             scope.setdefault("state", {})["agent_turn_http_timing"] = timing
@@ -819,7 +824,7 @@ class HostedRequestTiming:
             return message
 
         async def observe(message: Message) -> None:
-            nonlocal status, headers_at
+            nonlocal status, headers_at, graph_view_headers
             if message["type"] == "http.response.start":
                 status = message["status"]
                 headers_at = monotonic()
@@ -827,6 +832,8 @@ class HostedRequestTiming:
                     timing.mark("response_start", at=headers_at)
                 if status == 200:
                     method, path = scope["method"], scope["path"]
+                    if method == "POST" and path in _GRAPH_VIEW_PATHS:
+                        graph_view_headers = Headers(raw=message.get("headers", []))
                     inventory = method == "GET" and path in (BUILD_PAGE_INVENTORY_PATH, _PLAN_INVENTORY_PATH)
                     graph_save = (
                         method == "POST" and path in _GRAPH_SAVE_TIMING_PATHS
@@ -862,6 +869,10 @@ class HostedRequestTiming:
                 timing.mark("request_exit", at=ended)
                 key = read.log_key if read is not None else "turn_timing"
                 details = f" {key}=" + json.dumps(timing.log_record(), separators=(",", ":"))
+            if graph_view_headers is not None:
+                encoding = graph_view_headers.get("content-encoding", "identity")
+                size = graph_view_headers.get("content-length", "unknown")
+                details += f" response_encoding={encoding} response_bytes={size} request_ms={(ended - started) * 1000:.1f}"
             self.logger.info(
                 "buddy_request method=%s route=%s status=%d response_start_ms=%.1f%s",
                 scope["method"], route, status, elapsed_ms, details,

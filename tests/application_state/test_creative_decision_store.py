@@ -329,3 +329,37 @@ def test_private_gm_edits(application_state_dsn):
     with psycopg.connect(dsn) as conn:
         assert not entries(conn, GM, allow)
         assert store.current(conn, GM, gm.turn, allow) is None
+
+
+def test_gm_edits_upgrade_preserves_choice_and_graph_cache(
+    application_state_database, application_state_dsn, monkeypatch
+):
+    from alembic import command
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from tests.application_state.database_fixture import empty_app_state
+
+    with empty_app_state(application_state_database) as dsn:
+        assert dsn == application_state_dsn
+        command.upgrade(cli.alembic_config(), "20270102_0310")
+        with pytest.raises(ApplicationStateMigrationError):
+            cli.assert_at_head(dsn=dsn)
+        # Seed using the predecessor's schema expectation, before gm_edits exists.
+        with monkeypatch.context() as predecessor:
+            predecessor.setattr(cli, "_alembic_head", lambda: "20270102_0310")
+            service = AgentConversationService()
+            chat = new(service)
+            offer = send(dsn, service, chat, "Decorations?", "A kite or a lantern.")
+            gm = send(dsn, service, chat, "Second.", "Agreed.")
+            choice = Choice(adopted="lantern", rejected=(), unresolved=())
+            original = adopt((offer,), gm, Adoption(offer_exchange=0, choice=choice))
+            with psycopg.connect(dsn) as conn:
+                store.save(conn, GM, original, allow)
+                cache = conn.execute("SELECT 'workspace.graph_display_cache'::regclass::oid").fetchone()
+        command.upgrade(cli.alembic_config(), "20270102_0311")
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT 'workspace.graph_display_cache'::regclass::oid").fetchone() == cache
+            assert conn.execute(
+                "SELECT gm_edits FROM agent.creative_revision WHERE turn_id=%s", (gm.turn,)
+            ).fetchone() == ([],)
+            assert store.current(conn, GM, gm.turn, allow) == original

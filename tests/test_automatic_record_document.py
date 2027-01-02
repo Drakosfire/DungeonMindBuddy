@@ -761,8 +761,26 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
     pos=fin.text.index("ghost")
     mention=changed(fin.occurrence,surface="ghost",key=changed(
         fin.occurrence.key,role="mention:text",start=pos,end=pos+5))
-    cited=graph(Decision("ghost",mention,"type/ghost","literal mention only"))
-    assert graph()==cited
+    from application_state.ingest import role_decisions
+    from graph_memory.extraction.corpus_reader import role_graph
+
+    build_mentions = role_graph.mention_sources
+    builds = []
+
+    def count_mentions(endpoints):
+        builds.append(endpoints)
+        return build_mentions(endpoints)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(role_graph, "mention_sources", count_mentions)
+        # Count the replay-side import too if replay builds its own index.
+        if hasattr(role_decisions, "mention_sources"):
+            patch.setattr(role_decisions, "mention_sources", count_mentions)
+        cited = graph(Decision("ghost", mention, "type/ghost", "literal mention only"))
+        assert len(builds) == 1
+        assert graph() == cited
+        assert len(builds) == 2
+        assert builds[0] == builds[1] and builds[0] is not builds[1]
     assert cited.identities==approved.identities
     assert cited.mentioned_by[space,None,"type/ghost"]==cited.mentions[fin.claim]
     assert cited.mentions[fin.claim][0].evidence==fin.evidence
@@ -1210,6 +1228,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         return
     if mode == "review_journal":
         from application_state.ingest.relation_reviews import current_snapshot
+        from apps.live_control_server.services.native_graph_paths import _roles
         from graph_memory.extraction.corpus_reader.relations import Proof, Review
         def snapshot(**kwargs):
             with psycopg.connect(application_state_dsn) as conn:
@@ -1219,6 +1238,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         review = Review("proof", space, None, fin.claim, "episode_context", "scene", "review", proof)
         roles, relations = snapshot(reviews=[review])
         assert roles == cited and relations.by_claim[fin.claim] == (review,)
+        selected = {"managed_world_id": space, "native_world_id": binding.native_world_id,
+                    "binding_version": binding.binding_version}
+        assert _roles(selected)[:2] == (roles, relations)
         assert snapshot() == snapshot(reviews=[review]) == (roles, relations)
         withdrawal = [("proof", "correction")]
         with pytest.raises(ValueError, match="Unsupported"):
@@ -1229,6 +1251,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         prior = snapshot(withdrawals=withdrawal)
         assert prior == snapshot() == snapshot(reviews=[review])
         assert prior[1].held == {"proof": "withdrawn"}
+        assert _roles(selected)[:2] == prior
         assert not prior[1].by_claim
         second = changed(review, identifier="new")
         assert snapshot(reviews=[second])[1].by_claim[fin.claim] == (second,)

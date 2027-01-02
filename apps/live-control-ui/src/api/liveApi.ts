@@ -44,6 +44,7 @@ import type {
   StatblockWorkbenchCommandResponse,
   StatblockWorkbenchSampleResponse,
   AuthoredPageSaveRequest,
+  PlanEditorSaveRequest,
   TiptapMarkdownWriteCommitRequest,
   TiptapMarkdownWriteCommitResponse,
   TiptapMarkdownWritePrepareRequest,
@@ -132,6 +133,7 @@ import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming"
 import {
   apiFetch, authenticatedApiFetch, DEFAULT_PLANNING_MANIFEST_PATH, ensureProjectionRevisionInvalidation,
   AUTHORED_PAGE_SAVE_PATH,
+  PLAN_EDITOR_SAVE_PATH,
   getNativeGraphAccessGeneration, historyRequestHeader, LiveApiError, usesLoopbackLiveApi,
 } from "./liveTransport";
 
@@ -1403,6 +1405,10 @@ async function postPageWrite(
     }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+      const record = result.committed_record;
+      if (result.writer_ok && record?.kind === "worldbuilding_source" && record.world_id) {
+        window.dispatchEvent(new CustomEvent("buddy:search-source-saved", { detail: record.world_id }));
+      }
     }
     return result;
   };
@@ -1424,10 +1430,24 @@ export async function commitWorldOwnedPlanMarkdownWrite(
     world_id: string;
   },
 ): Promise<WorldOwnedPlanMarkdownWriteCommitResponseV2> {
+  return postPlanWrite("/api/live/tiptap/markdown-write/commit", request);
+}
+
+export async function savePlanEditor(request: PlanEditorSaveRequest): Promise<WorldOwnedPlanMarkdownWriteCommitResponseV2> {
+  return postPlanWrite(PLAN_EDITOR_SAVE_PATH, request);
+}
+
+async function postPlanWrite(
+  path: string, request: TiptapMarkdownWriteCommitRequest | PlanEditorSaveRequest,
+): Promise<WorldOwnedPlanMarkdownWriteCommitResponseV2> {
+  const accessGeneration = getNativeGraphAccessGeneration();
   const result = await apiFetch<WorldOwnedPlanMarkdownWriteCommitResponseV2>(
-    "/api/live/tiptap/markdown-write/commit",
+    path,
     { method: "POST", body: JSON.stringify(request) },
   );
+  if (path === PLAN_EDITOR_SAVE_PATH && accessGeneration !== getNativeGraphAccessGeneration()) {
+    throw new Error("World access changed during Save.");
+  }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
   }

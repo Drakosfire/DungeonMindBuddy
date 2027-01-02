@@ -1,13 +1,15 @@
 """Owner-only qualified graph paths, separate from the cached display."""
 
 from concurrent.futures import Future
+from dataclasses import replace
 from threading import Lock
 from time import monotonic
 
+from application_state.cli import assert_connection_at_head
 from application_state.graph_support import graph_support_generation
-from application_state.ingest.relation_reviews import current_snapshot
+from application_state.ingest.relation_reviews import read_current_snapshot
 from application_state.ingest.reviewed_facets import current_types
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.unit_of_work import unit_of_work
 from graph_memory.extraction.corpus_reader.narrative_view import project_narrative
 from graph_memory.extraction.corpus_reader.paths import (
     CORPUS_CONTEXT_SCHEMA, admitted_index, indexed_paths, related_pairs,
@@ -31,6 +33,7 @@ from . import native_graph_record_admission as admission
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.infrastructure.postgres.record_facts import RecordFactQuery, read_visible_record_facts
+from dungeonmind.infrastructure.postgres.record_source_release import record_source_release_is_current
 
 
 _QUERY = RecordFactQuery(
@@ -41,6 +44,7 @@ _QUERY = RecordFactQuery(
     root_metadata_schema=CORPUS_CONTEXT_SCHEMA,
     literal_text_predicates=frozenset({"dnd5e:name"}),
 )
+_SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name", "dnd5e:summary"}))
 
 
 class _LastIndex:
@@ -84,33 +88,62 @@ def _support(bound):
                                     bound["binding_version"])
 
 
-def _catalogue(bound, principal, request, stale):
+def _matches_record_head(pinned, observed):
+    return observed == pinned or (
+        observed.source_epoch > pinned.source_epoch
+        and replace(observed, source_epoch=pinned.source_epoch) == pinned
+    )
+
+
+def _current_source_authority(database, head, observed_epoch):
+    return observed_epoch == head.source_epoch or (
+        observed_epoch > head.source_epoch
+        and record_source_release_is_current(
+            database, space_id=head.space_id, acquired_epoch=head.source_epoch,
+        )
+    )
+
+
+def _catalogue(bound, principal, request, stale, *, sessions=False):
+    from ..models.native_graph_explorer import NativeGraphPathsRequest
+
     context = admission.record_name_scope(bound, principal)
     if context is None:
+        if sessions:
+            raise stale
         admitted, pin, _, assertions, _ = inspection.presentation_records(
             InspectionScope(managed_world_id=request.managed_world_id),
             principal, admitted_binding=bound,
         )
         if admitted != bound or pin.revision_id != request.revision_id:
             raise stale
-        return pin, admitted_index(assertions), None, None
+        return pin, admitted_index(assertions), None, None, None
+    if sessions:
+        request = NativeGraphPathsRequest(
+            managed_world_id=request.managed_world_id, native_world_id=bound["native_world_id"],
+            binding_version=bound["binding_version"], revision_id=context.head.revision_id,
+        )
     if context.head.revision_id != request.revision_id:
         raise stale
 
-    def authorize(_conn, query, projection):
-        explorer._assert_binding(bound, principal, authorize_after_read=True)
-        return query == _QUERY and projection == context.projection
-
     support = _support(bound)
+    if sessions and support is None:
+        raise stale
     key = None if support is None else (
         principal, request.managed_world_id, request.native_world_id, request.binding_version,
         context.head, context.projection, support,
     )
+    # A reusable index covers labels for both readers at the same authority pin.
+    query_spec = _SHARED_QUERY if key is not None else _QUERY
+
+    def authorize(_conn, query, projection):
+        explorer._assert_binding(bound, principal, authorize_after_read=True)
+        return query == query_spec and projection == context.projection
 
     def build():
         try:
             selected = read_visible_record_facts(
-                context.database, query=_QUERY, request=context.projection,
+                context.database, query=query_spec, request=context.projection,
                 domain_contract=context.domain, semantic_profile=context.profile,
                 domain_policy=AlwaysAdmitPolicy(policy_id=admission.DUNGEONBUDDY_POLICY_ID),
                 source_projection=admission.project_current_document_sources,
@@ -118,20 +151,25 @@ def _catalogue(bound, principal, request, stale):
             )
         except KnowledgeStaleParentRevisionError as exc:
             raise stale from exc
-        if selected.head != context.head:
+        if not _matches_record_head(context.head, selected.head) or not _current_source_authority(
+            context.database, context.head, selected.head.source_epoch,
+        ):
             raise stale
-        entries = admitted_index(selected.assertions)
+        labels = {} if key is not None else None
+        entries = admitted_index(selected.assertions, labels=labels)
         if support is not None and _support(bound) != support:
             raise stale
-        return entries
+        return entries, labels
 
-    entries = _retained.read(key, build)
-    return InspectionPin(**request.model_dump()), entries, context.head, support
+    entries, labels = _retained.read(key, build)
+    return InspectionPin(**request.model_dump()), entries, context.head, support, labels
 
 
 def _roles(binding):
-    with checked_unit_of_work() as conn:
-        graph, relations = current_snapshot(
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
+        graph, relations = read_current_snapshot(
             conn,
             world=binding["managed_world_id"],
             native_world=binding["native_world_id"],
@@ -142,7 +180,25 @@ def _roles(binding):
         return graph, relations, current_types(conn, scope, graph)
 
 
-def read_paths(request, principal):
+def _visible_labels(claims, labels, stale):
+    result = {}
+    for claim in claims:
+        for key in [claim["id"], *(rid for rid, _, _ in claim["roles"])]:
+            values = labels.get(key, ())
+            if len(values) != 1 or key in result:
+                raise stale
+            text = next(iter(values))
+            if not text.strip():
+                raise stale
+            result[key] = text
+    return result
+
+
+def read_sessions(request, principal):
+    return read_paths(request, principal, sessions=True)
+
+
+def read_paths(request, principal, *, sessions=False):
     explorer._require_gm(principal)
     if isinstance(principal, HostedGuestGraphPrincipal):
         raise explorer.NativeGraphExplorerError(
@@ -152,18 +208,22 @@ def read_paths(request, principal):
     stale = explorer.NativeGraphExplorerError(
         "graph_changed", "Refresh the graph to see current paths.", 409
     )
-    if (request.native_world_id, request.binding_version) != (
+    if not sessions and (request.native_world_id, request.binding_version) != (
         bound["native_world_id"],
         bound["binding_version"],
     ):
         raise stale
     # Always open the current revision. A browser pin is a precondition,
     # never permission to read an older version.
-    pin, entries, record_head, support = _catalogue(bound, principal, request, stale)
+    pin, entries, record_head, support, labels = _catalogue(
+        bound, principal, request, stale, sessions=sessions,
+    )
     graph, relations, types = _roles(bound)
     subjects = {}
     view = indexed_paths(graph, entries, world=bound["managed_world_id"],
                  relations=relations, subjects=subjects)
+    if sessions:
+        view["labels"] = _visible_labels(view["claims"], labels, stale)
     view["narrative"] = project_narrative(view["claims"], entries)
     for claim in view["claims"]:
         facets = [(rid, types[rid]) for rid, _, _ in claim["roles"] if rid in types]
@@ -173,9 +233,11 @@ def read_paths(request, principal):
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         _facets(view, subjects, bound, principal, record_head, stale)
         latest = admission.record_name_scope(bound, principal)
-        if latest is None or latest.head != record_head or (
+        if latest is None or not _matches_record_head(record_head, latest.head) or (
             support is not None and _support(bound) != support
         ):
+            raise stale
+        if not _current_source_authority(latest.database, record_head, latest.head.source_epoch):
             raise stale
     else:
         head = explorer.native.read_repository().get_head(bound["native_world_id"])
@@ -183,7 +245,7 @@ def read_paths(request, principal):
             raise stale
     explorer._assert_binding(bound, principal, authorize_after_read=True)
     return {
-        "schema": "dmb_native_graph_paths_v1",
+        "schema": "dmb_native_sessions_v1" if sessions else "dmb_native_graph_paths_v1",
         "scope": pin.model_dump(mode="json"),
         **view,
     }
@@ -216,7 +278,7 @@ def _passages(refs, bound, principal, head, stale):
         return (space, revision) == (head.space_id, head.revision_id)
 
     context = admission.record_name_scope(bound, principal)
-    if context is None or context.head != head:
+    if context is None or not _matches_record_head(head, context.head):
         raise stale
     access = open_record_source_catalog_if_active(
         native.read_repository(), space_id=head.space_id, revision_id=head.revision_id,
@@ -226,7 +288,9 @@ def _passages(refs, bound, principal, head, stale):
     if access is None:
         raise stale
     catalog = list_admitted_native_text_sources(access, evidence_ref_ids=refs)
-    if catalog.source_authority_epoch != head.source_epoch:
+    if catalog.source_authority_epoch < context.head.source_epoch or not _current_source_authority(
+        context.database, head, catalog.source_authority_epoch,
+    ):
         raise stale
     docs = {}
     for source in catalog.sources:

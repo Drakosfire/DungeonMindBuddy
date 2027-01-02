@@ -3,14 +3,15 @@ from __future__ import annotations
 import difflib
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from application_state.content import page_presentation as presentation
 from application_state.content.pages import PageLayoutWriterProfile, PAGE_LAYOUT_WRITER_PROFILE
 
 import blake3
 from markdown_it import MarkdownIt
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from psycopg import Connection
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRecord,
@@ -425,6 +426,16 @@ class AuthoredPageSaveRequest(BaseModel):
     layout_writer_profile: PageLayoutWriterProfile | None = None
 
 
+class PlanEditorSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: str = Field(min_length=1)
+    world_id: str = Field(min_length=1)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    markdown: str = Field(min_length=1)
+    expected_revision: int = Field(ge=1, strict=True)
+
+
 class TiptapMarkdownWriteCommitResponse(BaseModel):
     """Authoritative write receipt constructed under the document mutation lock.
 
@@ -616,6 +627,8 @@ def _prepare_plan_postgres(
     root: Path,
     request: TiptapMarkdownWritePrepareRequest,
     write_mode: WriteMode,
+    require_committed: bool = False,
+    connection: Connection | None = None,
 ) -> TiptapMarkdownWritePrepareResponse | None:
     from application_state.content.service import (
         autosave_plan,
@@ -625,7 +638,7 @@ def _prepare_plan_postgres(
     from application_state.errors import ApplicationStateError
 
     try:
-        obj = get_content_optional(request.document_id)
+        obj = get_content_optional(request.document_id, connection=connection)
     except ApplicationStateError as exc:
         raise _map_registry_error(
             WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
@@ -666,6 +679,8 @@ def _prepare_plan_postgres(
         )
 
         authorize_target_for_record(_record_from_work_object(obj))
+    if require_committed and obj.current_revision_id is None:
+        raise TiptapMarkdownWriteConflictError("Plan editor Save requires a committed Adventure")
     lossy = markdown_lossy_diagnostics(request.markdown)
     layout = _plan_write_presentation(request, obj, content)
     layout_fingerprint = layout.fingerprint() if layout is not None else None
@@ -677,6 +692,8 @@ def _prepare_plan_postgres(
             autosave_kwargs = {"expected_revision": request.expected_revision}
             if obj.kind == "plan":
                 autosave_kwargs["expected_world_id"] = request.world_id
+                if connection is not None:
+                    autosave_kwargs["connection"] = connection
             obj = autosave(request.document_id, content, **autosave_kwargs)
         except ApplicationStateError as exc:
             raise _map_registry_error(
@@ -730,6 +747,7 @@ def _commit_plan_postgres(
     authorize_runbook_world=None,
     authorize_plan_world=None,
     authorize_commit=None,
+    connection: Connection | None = None,
 ) -> TiptapMarkdownWriteCommitResponse | None:
     from application_state.content.service import (
         commit_plan,
@@ -739,7 +757,7 @@ def _commit_plan_postgres(
     from application_state.errors import ApplicationStateError
 
     try:
-        obj = get_content_optional(request.document_id)
+        obj = get_content_optional(request.document_id, connection=connection)
     except ApplicationStateError as exc:
         raise _map_registry_error(
             WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
@@ -803,6 +821,8 @@ def _commit_plan_postgres(
         if obj.kind == "plan":
             commit_kwargs["expected_world_id"] = request.world_id
             commit_kwargs["title"] = request.title
+            if connection is not None:
+                commit_kwargs["connection"] = connection
             if authorize_plan_world is not None:
                 commit_kwargs["authorize_world"] = authorize_plan_world
             if authorize_commit is not None:
@@ -917,6 +937,52 @@ def commit_tiptap_markdown_write(
         error.status_code = 404
         raise error
     return result
+
+
+def save_plan_editor(
+    *, root: Path, request: PlanEditorSaveRequest, media_owner: str, authorize_world,
+) -> TiptapMarkdownWriteCommitResponse:
+    """Use one checked transaction per phase and keep the working copy durable first."""
+    from application_state.errors import ApplicationStateError
+    from application_state.unit_of_work import checked_unit_of_work
+
+    validate_saved_media_references(request.markdown, media_owner)
+    write = request.model_dump()
+    try:
+        with checked_unit_of_work() as connection:
+            prepared = _prepare_plan_postgres(
+                root=root,
+                request=TiptapMarkdownWritePrepareRequest(
+                    **write, schema_version="dmb_tiptap_markdown_write_prepare_v2", scope_mode="world",
+                ),
+                write_mode="authoring",
+                require_committed=True,
+                connection=connection,
+            )
+        if (prepared is None or not prepared.writer_ok or not prepared.writer_confirm_token
+                or prepared.registry_revision != request.expected_revision + 1):
+            raise TiptapMarkdownWriteConflictError("The Adventure could not be prepared")
+        if has_saved_media_references(request.markdown):
+            validate_saved_media_references(request.markdown, media_owner)
+        with checked_unit_of_work() as connection:
+            committed = _commit_plan_postgres(
+                request=TiptapMarkdownWriteCommitRequest(
+                    **(write | {"expected_revision": prepared.registry_revision}),
+                    schema_version="dmb_tiptap_markdown_write_commit_v2",
+                    scope_mode="world",
+                    writer_confirm_token=prepared.writer_confirm_token,
+                ),
+                write_mode="authoring",
+                authorize_plan_world=authorize_world,
+                connection=connection,
+            )
+    except ApplicationStateError as exc:
+        raise _map_registry_error(
+            WorkspaceDocumentRegistryError(str(exc), status_code=exc.status_code)
+        ) from exc
+    if committed is None:
+        raise TiptapMarkdownWriteConflictError("The prepared Adventure is no longer available")
+    return committed
 
 
 def save_authored_page(

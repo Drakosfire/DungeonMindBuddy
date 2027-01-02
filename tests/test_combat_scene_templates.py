@@ -120,6 +120,26 @@ def test_player_and_foreign_world_cannot_read_or_create(scene_case, monkeypatch)
     assert p.client.get(p.base+f'/{p.obj.work_object_id}/scenes/scene:gate/versions/1?world_id=elderwyld').status_code==403
 
 
+def test_scene_read_denies_if_ownership_changes_during_catalog_reuse(scene_case, monkeypatch):
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import combat_scene_templates as routes
+
+    assert create(scene_case).status_code == 200
+    calls = []
+
+    def authorize(request, world_id):
+        assert world_id == "elderwyld"
+        calls.append(request)
+        if len(calls) == 2:
+            raise HTTPException(403, "World ownership changed")
+
+    monkeypatch.setattr(routes, "deployment_environment", lambda: routes.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(routes, "require_hosted_plan_world_context", authorize)
+    response = read(scene_case)
+    assert response.status_code == 403
+    assert len(calls) == 2
+
+
 def test_creation_inspection_is_world_scoped_and_historical_digest_is_checked(scene_case):
     p=scene_case;record=create(p).json()['encounter']
     path=p.base+'/operations/'+p.body['operation_id']

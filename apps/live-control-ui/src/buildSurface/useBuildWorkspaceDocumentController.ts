@@ -5,6 +5,7 @@ import {useTourNavigationRegistry} from '../guidedTour/Navigation';
 import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
 import { readStoredBuildStarter, readBuildDraft, belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { normalizeAppPathname } from "../chrome/appNavigation";
 import { presentationSha256 } from "../tiptap/pageComposer/presentationHash";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -595,11 +596,16 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     let listsStarted = false;
     const sync = (resume = false) => {
       const sequence = ++historyOpen;
+      createControllerRef.current.supersedePendingCreateIntent();
+      // A primary navigation can notify Build before the editor unmounts.
+      if (normalizeAppPathname(window.location.pathname) !== "/build") {
+        documentLoadGenerationRef.current += 1;
+        return;
+      }
       const search = window.location.search;
       const params = new URLSearchParams(search);
       const remembered = resume ? rememberedArticle(params) : null;
       if (remembered) params.set("documentId", remembered);
-      createControllerRef.current.supersedePendingCreateIntent();
       const open = loadBuildDocument(remembered ? `?${params}` : search, { mode: "history" }, {
         purpose: remembered ? "resume" : "default",
         entrySnapshot: resume && !remembered ? admittedSnapshot ?? undefined : undefined,
