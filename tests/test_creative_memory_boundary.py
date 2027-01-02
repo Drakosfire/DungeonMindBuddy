@@ -150,7 +150,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 finally:
                     reply_sink.reset(token)
                 grant = lost.graph_context_execution.events[-1]
-                assert grant.creative_recall and not wire.calls
+                assert grant.creative_recall and not packets
+                assert bool(grant.first_read_offer) == optional
                 continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id),
                                     revision=lost.revision)
                 if case in ("revoked", "optional_revoked"):
@@ -160,7 +161,11 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         expected_pointer_revision=pointer.revision,
                         expected_active_conversation_id=pointer.active_conversation_id, conversation_id=original))
             result = asyncio.run(post(stream=True, overrides=overrides, continuation=continuation))
-            if fresh and case in ("revoked", "optional_revoked"):
+            if optional and continuation:
+                # The answer-only lease cannot resume a tool-capable dispatch.
+                assert not packets and "turn_continuation_unavailable" in result.text
+                return
+            if fresh and case == "revoked":
                 assert not wire.calls and (result.status_code in (409,503) or '"kind": "error"' in result.text)
                 return
             assert result.status_code == 200, result.text[-400:]
@@ -241,4 +246,4 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         question = "At the harbor festival, what did Névé hide?"
     if case == "unrelated":
         question = "Create a desert encounter."
-    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim", "optional", "optional_reclaim") else None)
+    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None)
