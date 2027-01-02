@@ -27,6 +27,8 @@ const BASE = "/api/live/native-graph-explorer";
 const FIND_PATH = `${BASE}/find`;
 const RECENT_CONNECTIONS_PATH = `${BASE}/recent-connections`;
 const GRAPH_PATH = `${BASE}/graph`;
+const SESSIONS_PATH = `${BASE}/sessions`;
+const SESSIONS_VIEW_HEADER = "X-Buddy-Sessions-View";
 const CREATE_CONTEXT_PATH = BASE + "/create-context";
 const REVALIDATION_HEADER = "X-Buddy-Graph-Revalidation";
 const RETAINED_RECOVERY_DELAYS_MS = [300, 900, 1_600, 2_200, 2_500, 2_500];
@@ -56,8 +58,12 @@ interface GraphEnvelope {
   readonly graph: NativeGraph;
 }
 
+type SessionsView = Awaited<ReturnType<NonNullable<NativeGraphDemoApi["readSessions"]>>>;
+
 export interface GraphProjectionReuse {
   entry?: { readonly validator: string; readonly envelope: GraphEnvelope; readonly revalidation?: string };
+  sessions?: { readonly validator: string; readonly access: number; readonly view: SessionsView };
+  sessionsReadSequence?: number;
 }
 
 export interface ManagedNativeGraphApiClient {
@@ -395,7 +401,8 @@ export function createManagedNativeGraphApi(
         }
       }
       let body: unknown = null;
-      if (path === GRAPH_PATH && (response.status === 202 || response.status === 204)) {
+      if ((path === GRAPH_PATH && response.status === 202)
+        || ((path === GRAPH_PATH || path === SESSIONS_PATH) && response.status === 204)) {
         // The admitted response checks the session again during consumption.
         await response.arrayBuffer();
       } else {
@@ -832,10 +839,18 @@ export function createManagedNativeGraphApi(
     async readSessions(signal, allowPreview=false) {
       const started = generation;
       const access=getNativeGraphAccessGeneration();
-      const request=()=>send(BASE+"/sessions",{
+      const reuse = options.projectionReuse;
+      const readSequence = (reuse?.sessionsReadSequence ?? 0) + 1;
+      if (reuse) reuse.sessionsReadSequence = readSequence;
+      const previous = reuse?.sessions;
+      const matchesBinding = (scope: InspectionPin) => scope.managed_world_id === managedWorldId
+        && (!binding || (scope.native_world_id === binding.nativeWorldId && scope.binding_version === binding.bindingVersion));
+      const retained = previous?.access === access && matchesBinding(previous.view.scope) ? previous : undefined;
+      const request=()=>send(SESSIONS_PATH,{
         method:"POST",
         headers:{Accept:"application/json","Content-Type":"application/json",
-          ...(allowPreview?{"X-Buddy-Connections-Preview":"1"}:{})},
+          ...(allowPreview?{"X-Buddy-Connections-Preview":"1"}:{}),
+          ...(retained ? {[SESSIONS_VIEW_HEADER]: retained.validator} : {})},
         body:JSON.stringify({managed_world_id:managedWorldId}),signal,
       },started,true);
       // Only replay the passive request once, before parsing any catalogue.
@@ -843,7 +858,7 @@ export function createManagedNativeGraphApi(
         if(signal.aborted || generation!==started || invalidated || access!==getNativeGraphAccessGeneration())throw abortError();
         return request();
       };
-      const {response,body}=await request().then(
+      const {response,body,headers}=await request().then(
         result=>[502,504].includes(result.response.status)?retry():result,
         (error:unknown)=>{
           if(error instanceof TypeError)return retry();
@@ -851,12 +866,17 @@ export function createManagedNativeGraphApi(
         },
       );
       if(signal.aborted || generation!==started || invalidated || access!==getNativeGraphAccessGeneration())throw abortError();
-      if(!response.ok)await throwManagedResponseError(response,body);
+      const validator = headers?.get(SESSIONS_VIEW_HEADER);
       const invalid=()=>invalidManagedGraph("Sessions do not match the current World.");
+      if (response.status === 204) {
+        if (!retained || validator !== retained.validator || !matchesBinding(retained.view.scope)) throw invalid();
+        return retained.view;
+      }
+      if (reuse?.sessionsReadSequence === readSequence) delete reuse.sessions;
+      if(!response.ok)await throwManagedResponseError(response,body);
       const preview=allowPreview && isRecord(body) && body.schema==="dmb_native_sessions_preview_v1";
       if(!isRecord(body)||(!preview && body.schema!=="dmb_native_sessions_v1")||!isInspectionPin(body.scope)
-        ||body.scope.managed_world_id!==managedWorldId||!isRecord(body.labels)||Array.isArray(body.labels)
-        ||(binding && (body.scope.native_world_id!==binding.nativeWorldId || body.scope.binding_version!==binding.bindingVersion)))throw invalid();
+        ||!matchesBinding(body.scope)||!isRecord(body.labels)||Array.isArray(body.labels))throw invalid();
       const labels=new Map<string,string>();
       for(const [id,label] of Object.entries(body.labels)){
         if(!id.trim()||!nonEmptyString(label))throw invalid();
@@ -864,7 +884,12 @@ export function createManagedNativeGraphApi(
       }
       const paths=validateSessionPaths(body,labels,preview);
       if(!paths)throw invalid();
-      return {scope:body.scope,paths,labels,...(preview?{preview:true as const}:{})};
+      const view = {scope:body.scope,paths,labels,...(preview?{preview:true as const}:{})};
+      if (!preview && validator && /^[a-f0-9]{32}$/.test(validator) && reuse?.sessionsReadSequence === readSequence) {
+        freezeSnapshot(view);
+        reuse.sessions = {validator, access, view};
+      }
+      return view;
     },
     async readPaths(graph, signal) {
       const pin = assertCurrentSnapshot(graph);

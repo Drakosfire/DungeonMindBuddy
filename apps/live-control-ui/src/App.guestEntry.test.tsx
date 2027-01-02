@@ -1050,15 +1050,22 @@ describe("canonical local guest entry", () => {
     const graphPath = "/api/live/native-graph-explorer/graph";
     const sessionsPath = "/api/live/native-graph-explorer/sessions";
     const backend = managedServerFetch({ authStatus: "authenticated" });
+    const validator = "a".repeat(32);
+    const observedValidators: (string | null)[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) !== sessionsPath) return backend(input, init);
       expect(JSON.parse(String(init?.body))).toEqual({ managed_world_id: "world-a" });
+      const name = "X-Buddy-Sessions-View";
+      const offered = new Headers(init?.headers).get(name);
+      observedValidators.push(offered);
+      const headers = {[name]: validator};
+      if (offered === validator) return Promise.resolve(new Response(null, {status: 204, headers}));
       return Promise.resolve(Response.json({
         schema: "dmb_native_sessions_v1",
         scope: { managed_world_id: "world-a", native_world_id: "native-world-a", binding_version: 1,
           revision_id: "revision-world-a", scope_mode: "world", campaign_id: null },
         claims: [], labels: {}, groups: [], related: [], narrative: { sessions: [], unplaced: 0 },
-      }));
+      }, {headers}));
     });
     const callsTo = (path: string) => fetchMock.mock.calls.filter(([input]) => String(input) === path);
     const directQuery = "?world=world-a&view=" + view;
@@ -1071,6 +1078,11 @@ describe("canonical local guest entry", () => {
     expect(window.location.search).toBe(directQuery);
     expect(callsTo(sessionsPath)).toHaveLength(1);
     expect(callsTo(graphPath)).toHaveLength(0);
+
+    await user.click(screen.getByRole("link", { name: "Home", exact: true }));
+    await user.click(await screen.findByRole("link", { name: link }));
+    expect(await screen.findByRole(role, { name: control, exact: true })).toBeInTheDocument();
+    expect(observedValidators).toEqual([null, validator]);
 
     await user.click(screen.getByRole("link", { name: "Open graph", exact: true }));
     expect(await screen.findByRole("region", { name: "Local World graph canvas" })).toBeInTheDocument();

@@ -1546,3 +1546,52 @@ it("requires explicit opt-in for recent cards and falls back on the older Sessio
   expect(fetcher.mock.calls.map(([,init])=>new Headers(init?.headers).get("X-Buddy-Connections-Preview")))
     .toEqual(["1",null,"1"]);
 });
+
+it("revalidates only the complete Sessions entry for the current World and access", async () => {
+  const name = "X-Buddy-Sessions-View";
+  const old = "a".repeat(32);
+  const current = "b".repeat(32);
+  const payload = {
+    schema: "dmb_native_sessions_v1",
+    scope: {managed_world_id: "managed-a", native_world_id: "native", binding_version: 1,
+      revision_id: "r", scope_mode: "world", campaign_id: null},
+    claims: [], labels: {}, groups: [], related: [], narrative: {sessions: [], unplaced: 0},
+  };
+  const full = (validator: string, revision: string) => Response.json(
+    {...payload, scope: {...payload.scope, revision_id: revision}}, {headers: {[name]: validator}},
+  );
+  const confirmed = (validator: string) => new Response(null, {status: 204, headers: {[name]: validator}});
+  let finishOlder!: (reply: Response) => void;
+  const fetcher = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(full(old, "old"))
+    .mockImplementationOnce(() => new Promise(resolve => { finishOlder = resolve; }))
+    .mockResolvedValueOnce(full(current, "current"))
+    .mockResolvedValueOnce(confirmed(old))
+    .mockResolvedValueOnce(confirmed(current))
+    .mockResolvedValueOnce(confirmed(current))
+    .mockResolvedValueOnce(confirmed(current));
+  const projectionReuse = {};
+  const first = createManagedNativeGraphApi("managed-a", {fetcher, projectionReuse});
+  const second = createManagedNativeGraphApi("managed-a", {fetcher, projectionReuse});
+  const signal = new AbortController().signal;
+
+  await first.api.readSessions!(signal);
+  const older = first.api.readSessions!(signal);
+  const checked = await second.api.readSessions!(signal);
+  finishOlder(full(old, "old"));
+  await older;
+  await expect(second.api.readSessions!(signal)).rejects.toMatchObject({code: "invalid_managed_world_response"});
+  expect(await second.api.readSessions!(signal)).toBe(checked);
+
+  const foreign = createManagedNativeGraphApi("managed-b", {fetcher, projectionReuse});
+  await expect(foreign.api.readSessions!(signal)).rejects.toMatchObject({code: "invalid_managed_world_response"});
+  authHarness.generation.mockReturnValue(1);
+  try {
+    await expect(second.api.readSessions!(signal)).rejects.toMatchObject({code: "invalid_managed_world_response"});
+  } finally {
+    authHarness.generation.mockReturnValue(0);
+  }
+  expect(fetcher.mock.calls.map(([, init]) => new Headers(init?.headers).get(name))).toEqual([
+    null, old, old, current, current, null, null,
+  ]);
+});
