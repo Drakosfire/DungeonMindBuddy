@@ -831,10 +831,23 @@ export function createManagedNativeGraphApi(
     },
     async readSessions(signal) {
       const started = generation;
-      const {response,body}=await send(BASE+"/sessions",{
+      const access=getNativeGraphAccessGeneration();
+      const request=()=>send(BASE+"/sessions",{
         method:"POST", headers:{Accept:"application/json","Content-Type":"application/json"},
         body:JSON.stringify({managed_world_id:managedWorldId}),signal,
       },started,true);
+      // Only replay the passive request once, before parsing any catalogue.
+      const retry=()=>{
+        if(signal.aborted || generation!==started || invalidated || access!==getNativeGraphAccessGeneration())throw abortError();
+        return request();
+      };
+      const {response,body}=await request().then(
+        result=>[502,504].includes(result.response.status)?retry():result,
+        (error:unknown)=>{
+          if(error instanceof TypeError)return retry();
+          throw error;
+        },
+      );
       if(signal.aborted || generation!==started || invalidated)throw abortError();
       if(!response.ok)await throwManagedResponseError(response,body);
       const invalid=()=>invalidManagedGraph("Sessions do not match the current World.");
