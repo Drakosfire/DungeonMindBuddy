@@ -452,16 +452,19 @@ class PlanJevDriver:
             context, query, source, authority = adapter.prepare_deferred_discussion_query()
             pages, sessions, sheets = discover_world_catalogs(adapter)
         execution = adapter._broker_execution()
-        comparison = None
-        if getattr(intent, "core_focus", None) == "comparison" and source is not None:
+        from application_state.agent_conversation.native_play_source_settlement import creative_build_lookup
+        comparison = getattr(intent, "core_focus", None) == "comparison"
+        producer = None
+        if source is not None and (comparison or creative_build_lookup(execution)):
             from application_state.agent_conversation.build_source_free import page_producer_digest
             from ..integrations.dungeonmind.native_source_coverage import pinned_page_source
             basis = execution.policy.action.intent
             page = pinned_page_source(source, basis)
             if page is not None:
-                comparison = page_producer_digest(basis, page.source_artifact, page.source_revision)
+                producer = page_producer_digest(basis, page.source_artifact, page.source_revision)
         settlement = NativePlaySourceSettledV1(
-            comparison_producer_sha256=comparison,
+            comparison_producer_sha256=producer if comparison else None,
+            creative_page_sha256=None if comparison else producer,
             world_pages=pages, world_sessions=sessions, world_sheets=sheets,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,

@@ -64,10 +64,23 @@ class NativePlaySourceSettledV1(Strict):
     query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
     comparison_producer_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$",
                                                   exclude_if=lambda value: value is None)
+    creative_page_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     # Host-only offer captured once after a World evidence decision.
     world_sheets: tuple[WorldSheetPointer, ...] = Field(default=(), exclude_if=lambda entries: not entries)
     world_sessions: WorldSessionCatalog | None = Field(default=None, exclude_if=lambda value: value is None)
     world_pages: tuple[PagePointer, ...] = Field(default=(), exclude_if=lambda pages: not pages)
+
+
+def creative_build_lookup(execution):
+    """The writer already asked for a source. Page orientation only labels an existing offer."""
+    from .first_read import creative_discussion
+    from .native_execution import orientation_origin
+
+    start = next((e for e in execution.events if type(e) is NativePlaySourceStartedV1), None)
+    if start is None or not start.first_read or not creative_discussion(execution):
+        return False
+    opening = execution.model_copy(update={"events": execution.events[:start.sequence]})
+    return orientation_origin(opening) == "build"
 
 
 def is_comparison_page(execution, artifact, revision):
@@ -128,6 +141,9 @@ def play_source_state(receipt, execution):
             raise ValueError("Discussion source preparation requires its actual source intent")
     if settled:
         result = settled[0]
+        if result.creative_page_sha256 and not (
+                world and native and creative_build_lookup(execution)):
+            raise ValueError("Creative page label requires a Build research request")
         if result.comparison_producer_sha256 and not (
                 world and choices and choices[0].core_focus == "comparison"):
             raise ValueError("Current page marker requires a World comparison")

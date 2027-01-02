@@ -158,6 +158,15 @@ from the destination of the reply. A request for prose in chat can still
 depend on an established relationship. A source restriction in the current
 request or admitted history still applies.
 
+When a Make discussion in Build uses its first native source request,
+the host may label the current page in the existing passage menu. Bind
+`creative_page_sha256` to the original intent and the authorized Core
+producer, revision and content digest. Require an exact saved revision.
+A missing or stale match leaves the menu unmarked. The marker changes
+no scope, candidate membership, rank, grant or citation. Explicit page
+comparisons retain their own separate scope. Replay uses the saved marker.
+Drain older readers before writing marked settlements.
+
 Only a linked Make discussion with an affirmative optional research vote
 records `creative_offer=creative_v1`. Reconstruct the offer from the original
 ballot, including its wording version. The same event supplies the first
