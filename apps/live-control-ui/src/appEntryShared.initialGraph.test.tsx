@@ -142,6 +142,28 @@ it("starts one read after Graph admission while its renderer is still loading", 
   expect(readGraph).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  "world=world&view=connections&node=node-one",
+  "world=world&view=connections&edge=edge-one",
+  "world=another&view=connections",
+])("prefetches the canvas for a Connections URL that falls back to Graph (%s)", async (query) => {
+  const previousUrl = window.location.href;
+  window.history.replaceState({}, "", "/graph?" + query);
+  readGraph.mockResolvedValue("requested graph");
+  try {
+    const view = render(<WorldWorkspaceLayout route="graph" pageAdmitted><span>Opening Graph</span></WorldWorkspaceLayout>);
+    await waitFor(() => expect(readGraph).toHaveBeenCalledTimes(1));
+    view.rerender(<WorldWorkspaceLayout route="graph" pageAdmitted>
+      <ManagedWorldGraph worldId="world" worldTitle="World" stateScopeId="world" openBuildHref="/build" />
+    </WorldWorkspaceLayout>);
+    expect(await screen.findByText("requested graph")).toBeInTheDocument();
+    expect(readGraph).toHaveBeenCalledTimes(1);
+    expect(readSessions).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, "", previousUrl);
+  }
+});
+
 it("leaves a provisioning World to the Graph initializer", () => {
   vi.mocked(useSelectedWorld).mockReturnValue({
     kind: "managed", worldId: "world", name: "World", documentId: null, graphStatus: "provisioning",
