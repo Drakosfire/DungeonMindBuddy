@@ -2062,8 +2062,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         throw new Error("Recover the Plan layout before saving.");
       }
       const singleRequest = !guestBuildActive() && isCurrent() && exactId === initialId
-        && !previousPending && focusedCardEditable && savedBasis.status === "verified"
-        && savedBasis.revision === baseRevision && !submittedPresentation && !serverPresentationRef.current
+        && !previousPending && focusedCardEditable && navigationSceneId !== null
+        && savedTargetKeys?.has(worldPlanCardTargetKey({kind: "scene", id: navigationSceneId}))
+        && savedBasis.status === "verified" && savedBasis.revision === baseRevision && !submittedPresentation && !serverPresentationRef.current
         && submittedTitle === serverTitleRef.current && !!submittedMarkdown.trim()
         && submittedMarkdown.trimEnd() !== baseMarkdown.trimEnd();
       const preparing = {

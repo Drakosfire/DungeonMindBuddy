@@ -960,7 +960,7 @@ it("confirms card deletion from both menus and autosaves only surviving cards", 
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
   window.history.replaceState({}, "", location);
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  const save = vi.spyOn(liveApi, "savePlanEditor").mockRejectedValue(new Error("Stop at writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const paper = await screen.findByRole("region", {name:"Focused card"});
   const dom = paper.querySelector(".ProseMirror") as HTMLElement & {editor: Editor};
@@ -983,8 +983,8 @@ it("confirms card deletion from both menus and autosaves only surviving cards", 
   act(() => { dom.editor.commands.undo(); });
   expect(screen.getAllByRole("button", {name:/^Show card:/})).toHaveLength(2);
   act(() => { dom.editor.commands.redo(); });
-  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
-  const markdown = prepare.mock.calls[0]![0].markdown;
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), {timeout:2500});
+  const markdown = save.mock.calls[0]![0].markdown;
   expect(markdown).not.toContain("scene:arrival");
   expect(markdown).toContain("A lantern moves behind the loading door.");
 });
@@ -995,7 +995,7 @@ it("writes on blank paper after Read Aloud and before the next card", async () =
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
   window.history.replaceState({}, "", location);
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at writer"));
+  const save = vi.spyOn(liveApi, "savePlanEditor").mockRejectedValue(new Error("Stop at writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const paper = await screen.findByRole("region", {name:"Focused card"});
   const canvas = within(paper).getByTestId("world-owned-plan-editor");
@@ -1021,8 +1021,8 @@ it("writes on blank paper after Read Aloud and before the next card", async () =
   expect(editor.state.selection.$from.depth).toBe(1);
   expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
   act(() => { editor.commands.insertContent("Behind the screen."); });
-  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
-  const markdown = prepare.mock.calls[0]![0].markdown;
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), {timeout:2500});
+  const markdown = save.mock.calls[0]![0].markdown;
   expect(markdown).toContain("> The keeper waits.\n\nBehind the screen.\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->");
   expect(markdown.endsWith(source.slice(source.indexOf("### Warehouse")))).toBe(true);
 });
@@ -1706,7 +1706,7 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}&view=cards`;
   window.history.replaceState({}, "", location);
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at the Plan writer"));
+  const save = vi.spyOn(liveApi, "savePlanEditor").mockRejectedValue(new Error("Fixture stops at the Plan writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const card = await screen.findByRole("region", { name: "Focused card" });
   if (existing) {
@@ -1739,7 +1739,7 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   const edit = within(screen.getByRole("form", { name: "Edit card link label" }));
   fireEvent.change(edit.getByRole("textbox", { name: "Button label" }), { target: { value: "Enter the exchange" } });
   fireEvent.click(edit.getByRole("button", { name: "Save label" }));
-  await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
     markdown: expect.stringMatching(/activates=scene:warehouse -->\n- Enter the exchange/),
   })));
   fireEvent.click(within(card).getByRole("button", { name: "Enter the exchange", exact: true }));
@@ -1757,14 +1757,14 @@ it.each(["saved", "edited", "pending", "stale"])("reopens a %s final scene draft
     document_id: record.document_id, title: record.title, markdown, revision: mode === "stale" ? 6 : 7,
     edit_generation: 1, pending_write: pending,
   }));
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at prepare"));
+  const save = vi.spyOn(liveApi, "savePlanEditor").mockRejectedValue(new Error("Stop at prepare"));
   vi.useFakeTimers();
   await act(async () => {
     render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   });
   expect(screen.getByRole("region", { name: "Focused card" })).toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(prepare).toHaveBeenCalledTimes(mode === "edited" ? 1 : 0);
+  expect(save).toHaveBeenCalledTimes(mode === "edited" ? 1 : 0);
   const recovered = JSON.parse(readSelectedPlanDraft(key)!);
   expect(recovered.markdown).toBe(mode === "saved" ? twoScenePlanMarkdown : markdown);
   if (pending) expect(recovered.pending_write).toMatchObject(pending);
@@ -5677,7 +5677,7 @@ it("restores unfinished visual edits only in their own adventure after switching
 
 it("keeps unfinished visual edits on multiple cards until all can autosave", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Offline"));
+  const save = vi.spyOn(liveApi, "savePlanEditor").mockRejectedValue(new Error("Offline"));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider>);
   const paper = await screen.findByRole("region", {name:"Focused card"});
   const editor = (paper.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
@@ -5690,11 +5690,11 @@ it("keeps unfinished visual edits on multiple cards until all can autosave", asy
   act(() => { editor.commands.insertContentAt(end("keeper waits"), {type:"hardBreak"}); });
   fireEvent.click(screen.getByRole("button", {name:"Show card: Warehouse"}));
   act(() => { editor.commands.insertContentAt(end("lantern moves"), " New text in B."); });
-  expect(prepare).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", {name:"Show card: Arrival"}));
   act(() => { editor.commands.insertContentAt(end("keeper waits"), "New text in A."); });
-  await waitFor(() => expect(prepare).toHaveBeenCalledOnce(), {timeout:2500});
-  expect(prepare.mock.calls[0]![0].markdown).toMatch(/New text in A.*### Warehouse.*New text in B/s);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), {timeout:2500});
+  expect(save.mock.calls[0]![0].markdown).toMatch(/New text in A.*### Warehouse.*New text in B/s);
 });
 
 it("imports the new Plan after switching identity and refuses the previous validated editor", async () => {
