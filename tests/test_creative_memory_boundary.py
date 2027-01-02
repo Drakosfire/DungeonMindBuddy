@@ -289,6 +289,10 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             assert client.post(url, json=change).status_code == 409
             user.subject = "test"
             assert client.post(url, json=dict(change, actor="test")).status_code == 422
+            from apps.live_control_server.services.hosted_auth import MAX_WORLD_SCOPE_BODY_BYTES
+            ambiguous = json.dumps(dict(expected=entry["revision_sha256"], operation="undo"))[:-1] + ',"operation":"forget"}'
+            for raw in (ambiguous, json.dumps(change) + " " * MAX_WORLD_SCOPE_BODY_BYTES):
+                assert client.post(url, content=raw, headers={"Content-Type": "application/json"}).status_code == 403
             with monkeypatch.context() as transfer:
                 successor = SimpleNamespace(subject="successor", role="gm", auth_method="local_operator")
                 checks = iter([user, successor])

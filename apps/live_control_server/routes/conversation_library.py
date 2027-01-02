@@ -531,7 +531,8 @@ def delete_conversation(world_id: str, conversation_id: UUID, body: Conversation
     return result
 
 
-def _creative_owner(request, world):
+def _creative_owner(request: Request, world_id: str):
+    world = world_id
     from application_state.agent_conversation.conversation_objective import actor_key
     from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
     from application_state.agent_conversation.creative_decisions import decision_scope
@@ -548,13 +549,12 @@ def _creative_owner(request, world):
     return decision_scope(world, actor_key(principal.subject), hosted=principal.auth_method == "hosted_owner")
 
 
-def _creative_library(request, world, change=None):
+def _creative_library(request, world, owner, change=None):
     from application_state.agent_conversation.creative_capture import authorized_pair
     from application_state.agent_conversation.creative_library import entries
     from application_state.agent_conversation.creative_management import apply
     from application_state.unit_of_work import checked_unit_of_work
 
-    owner = _creative_owner(request, world)
     with checked_unit_of_work() as conn:
         def authorize(scope, row):
             return authorized_pair(conn, scope, row)
@@ -574,12 +574,13 @@ def _creative_library(request, world, change=None):
 
 @router.get("/creative-decisions")
 def list_creative_decisions(world_id: str, request: Request):
-    return _creative_library(request, world_id)
+    return _creative_library(request, world_id, _creative_owner(request, world_id))
 
 
 async def _creative_edit(request: Request):
-    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
-        raise HTTPException(415, detail="Expected a JSON change")
+    from apps.live_control_server.services.hosted_auth import request_world_ids
+
+    await request_world_ids(request, collect_body_worlds=False)
     try:
         return CreativeEdit.model_validate_json(await request.body())
     except ValueError as exc:
@@ -588,5 +589,5 @@ async def _creative_edit(request: Request):
 
 @router.post("/creative-decisions/{adoption_id}")
 def change_creative_decision(world_id: str, adoption_id: UUID, request: Request,
-                             body: CreativeEdit = Depends(_creative_edit)):
-    return _creative_library(request, world_id, (adoption_id, body))
+                             owner=Depends(_creative_owner), body: CreativeEdit = Depends(_creative_edit)):
+    return _creative_library(request, world_id, owner, (adoption_id, body))
