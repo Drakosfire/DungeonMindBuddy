@@ -49,7 +49,7 @@ _SHARED_QUERY = replace(_QUERY, literal_text_predicates=frozenset({"dnd5e:name",
 
 
 class _LastIndex:
-    """Share one short-lived owner index. Never retain a response or reviews."""
+    """Share one owner index qualified by the current revision and support."""
 
     def __init__(self):
         self.lock = Lock()
@@ -60,7 +60,9 @@ class _LastIndex:
             return build(), monotonic()
         with self.lock:
             item = self.slot
-            if item and item[0] == key and monotonic() < item[1]:
+            # The exact key fences completed data. Only an unfinished build
+            # needs a deadline so a stuck leader cannot block future reads.
+            if item and item[0] == key and (item[2].done() or monotonic() < item[1]):
                 future = item[2]
                 leader = False
             else:
