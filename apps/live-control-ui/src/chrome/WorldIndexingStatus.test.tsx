@@ -26,7 +26,7 @@ it("refreshes after a save and clears the notice when indexing completes", async
     expect.objectContaining({ cache: "no-store" }),
   );
 
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river/world" })); });
   expect(result.current).toBe(true);
 
   await act(async () => vi.advanceTimersByTimeAsync(1_999));
@@ -46,7 +46,7 @@ it("uses the earlier check once per save and then returns to the regular interva
     .mockResolvedValueOnce({ pending_saved_changes: false });
   const { result } = renderHook(() => useWorldIndexingStatus("river", false, "owner"));
 
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" })); });
   await act(async () => vi.advanceTimersByTimeAsync(2_000));
   expect(result.current).toBe(true);
   expect(read).toHaveBeenCalledTimes(2);
@@ -65,14 +65,35 @@ it("replaces the earlier scheduled check when a newer save is acknowledged", asy
     .mockResolvedValueOnce({ pending_saved_changes: false });
   const { result } = renderHook(() => useWorldIndexingStatus("river", false, "owner"));
 
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" })); });
   await act(async () => vi.advanceTimersByTimeAsync(1_000));
   expect(result.current).toBe(true);
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" })); });
   expect(result.current).toBe(false);
 
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the active indexing check when an Adventure or a different World's source saves", async () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(apiFetch)
+    .mockResolvedValueOnce({ pending: true })
+    .mockResolvedValueOnce({ pending: false });
+  const {result} = renderHook(() => useWorldIndexingStatus("river", true, "owner"));
+  await act(async () => {});
+  expect(result.current).toBe(true);
+
+  await act(async () => {
+    fireEvent(window, new CustomEvent("buddy:document-saved", { detail: "adventure" }));
+    fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "other" }));
+    await vi.advanceTimersByTimeAsync(4_999);
+  });
+  expect(read).toHaveBeenCalledOnce();
+  expect(result.current).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(result.current).toBe(false);
 });
 
 it("discards a status read when leaving its World", async () => {
@@ -94,7 +115,7 @@ it("checks after saving without opening a local session on mount", async () => {
   const read = vi.mocked(apiFetch).mockResolvedValueOnce({ pending: true });
   const {result} = renderHook(() => useWorldIndexingStatus("river", false, null));
   expect(read).not.toHaveBeenCalled();
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" })); });
   expect(result.current).toBe(true);
 });
 
@@ -111,7 +132,7 @@ it("stops polling binding rechecks and starts again after a new save", async () 
   expect(read).toHaveBeenCalledTimes(1);
   expect(result.current).toBe(false);
 
-  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" })); });
   expect(result.current).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   expect(result.current).toBe(false);
@@ -131,7 +152,7 @@ it("suspends pending polls in a hidden tab and shares the visibility and focus r
   hidden.mockReturnValue(true);
   await act(async () => {
     fireEvent(document, new Event("visibilitychange"));
-    fireEvent(window, new CustomEvent("buddy:document-saved"));
+    fireEvent(window, new CustomEvent("buddy:search-source-saved", { detail: "river" }));
     await vi.advanceTimersByTimeAsync(60_000);
   });
   expect(read).toHaveBeenCalledTimes(1);
