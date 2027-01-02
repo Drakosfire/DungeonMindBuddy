@@ -8,6 +8,7 @@ from application_state.errors import ApplicationStateConflictError
 from graph_memory.extraction.corpus_reader.identity import RoleKey, Occurrence
 from graph_memory.extraction.corpus_reader.role_graph import (
     Endpoint,
+    RoleEndpoints,
     project,
     reviewable,
 )
@@ -130,8 +131,11 @@ def graph_at_binding(cur, binding, *, additions=()):
             owners,
         )
     )
-    assignments = replay_at_binding(cur, binding, current=reviewable(edges), endpoints=edges, additions=additions)
-    return project(edges, assignments, recaps=recaps)
+    role_endpoints = RoleEndpoints(edges)
+    assignments = replay_at_binding(
+        cur, binding, current=reviewable(edges), endpoints=role_endpoints, additions=additions,
+    )
+    return project(role_endpoints, assignments, recaps=recaps)
 
 
 def evidence_gaps(conn, *, world, native_world, version):
