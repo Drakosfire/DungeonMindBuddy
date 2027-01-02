@@ -62,3 +62,7 @@
 .story-reader li strong{color:#f5d28f}
 .story-reader li button{width:auto;min-height:36px}
 .story-reader .reader-pages{position:sticky;top:0;background:#202629;padding:6px 0;z-index:1}
+
+.story-earlier button{width:100%;text-align:left;margin:3px 0}
+.story-earlier small{display:block}
+.story-earlier ol{margin:0 0 10px 10px}

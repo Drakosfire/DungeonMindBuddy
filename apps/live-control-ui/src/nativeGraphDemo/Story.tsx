@@ -1,3 +1,4 @@
+import {EarlierEvents} from "./EarlierEvents";
 import {EventReader} from "./EventReader";
 import {SceneTracks} from "./SceneTracks";
 import {SceneEditor,useSceneEdits} from "./SceneEditor";
@@ -222,10 +223,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
           <summary>Earlier evidence · {links.length} links</summary>
           <p>Shared passages show context. They do not establish causality or identity.</p>
           {links.map(l=><div key={l.id}><ol>{claim(l.id)}</ol>
-            <div className="story-tools">{unique(l.earlier).map(id=>{
-              const witness=where.get(id)!;
-              return <button key={id} onClick={()=>go(id)}>{campaignName(witness.campaign)} · Session {witness.session} · {names.get(id)} ↗</button>;
-            })}</div>
+            <EarlierEvents link={l} where={where} claims={claims} names={names} group={group} go={go}/>
           </div>)}
         </details>}
       </>}
