@@ -85,16 +85,23 @@ def _retained_record(run, world, campaign, session, *, expected_binding_version=
     return record
 
 
-def reject_stale_retained_binding(
-    *, world, native_world, campaign, session: int, binding_version: int, selection: SourceSelection,
-):
-    """Check exact retained intent before expensive publication steps, without granting authority."""
+def retained_binding_run_id(*, world, native_world, campaign, session: int, selection: SourceSelection) -> str:
     admission_id = admission_id_for_source(
         managed_world_id=world, native_world_id=native_world, campaign_id=campaign,
         session_id=f"session-{session}", app_source_artifact_id=selection.source_artifact_id,
         app_source_revision_id=selection.source_revision_id, app_body_sha256=selection.content_sha256,
     )
-    run = ingest.get_extraction_run_optional(str(uuid5(NAMESPACE_URL, admission_id)))
+    return str(uuid5(NAMESPACE_URL, admission_id))
+
+
+def reject_stale_retained_binding(
+    *, world, native_world, campaign, session: int, binding_version: int, selection: SourceSelection,
+):
+    """Check exact retained intent before expensive publication steps, without granting authority."""
+    run_id = retained_binding_run_id(
+        world=world, native_world=native_world, campaign=campaign, session=session, selection=selection,
+    )
+    run = ingest.get_extraction_run_optional(run_id)
     if run is not None:
         _retained_record(run, world, campaign, session, expected_binding_version=binding_version)
 
