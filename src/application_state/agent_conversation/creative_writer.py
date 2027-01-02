@@ -46,9 +46,12 @@ def answer_format(base: dict, messages: list) -> dict:
     if not count:
         return base
     schema = base["schema"]
+    from .response_prompt import _segment_kinds
+
     fields = {"schema", "answer_segments", "limitations", "requested_detail_gaps"}
     if (
-        base.get("name") != BASE
+        _segment_kinds(schema) != ("discussion", "proposal")
+        or base.get("name") != BASE
         or base.get("strict") is not True
         or set(schema["properties"]) != fields
         or set(schema["required"]) != fields

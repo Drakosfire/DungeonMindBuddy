@@ -14,26 +14,61 @@ from application_state.agent_conversation.creative_writer import (
 from application_state.agent_conversation.creative_decisions import Adoption, Revision
 from application_state.agent_conversation.dialogue_projection import dialogue_messages
 
+from application_state.agent_conversation.plan_writer_output_schema import (
+    native_output_format,
+    ASSERTION_POLICY,
+)
+from application_state.agent_conversation.native_writer import SCHEMA
+from application_state.agent_conversation.rules_authority_plan_packet import (
+    ModelRulesFrame,
+)
+
+
+def discussion(**extra):
+    evidence = dict(
+        schema=SCHEMA,
+        answer_policy=ASSERTION_POLICY,
+        native_statements=dict(statements=[]),
+        native_body_evidence=dict(excerpts=[]),
+        native_assertions=None,
+    )
+    return native_output_format(
+        evidence,
+        ModelRulesFrame(ruleset="test", lookups=(), supports=()),
+        dict(schema="dmb_world_discussion_v1", requested_work="discuss", **extra),
+    )
+
+
 PAIRS = [
     dict(user="Ideas?", assistant="A kite or a lantern."),
     dict(user="Keep the second.", assistant="Lantern."),
 ]
 HISTORY = list(dialogue_messages(PAIRS, writer=True))
 ANSWER = dict(
-    schema="test", answer_segments=[], limitations=[], requested_detail_gaps=[]
+    schema=ASSERTION_POLICY,
+    answer_segments=[dict(kind="discussion", text="Agreed")],
+    limitations=[],
+    requested_detail_gaps=[],
 )
 CHOICE = dict(adopted="Lantern", rejected=[], unresolved=["Maker"])
-BASE_FORMAT = dict(
-    type="json_schema",
-    strict=True,
-    name=BASE,
-    schema=dict(
-        type="object",
-        properties={key: {} for key in ANSWER},
-        required=list(ANSWER),
-        additionalProperties=False,
-    ),
-)
+BASE_FORMAT = discussion()
+
+
+def test_no_evidence_or_non_direct_extension():
+    from application_state.agent_conversation.response_prompt import (
+        compose_response_prompt,
+    )
+
+    cited = discussion(related_authored_pages={"pages": [{"read_id": "first"}]})
+    assert cited["name"] == BASE
+    with pytest.raises(ValueError, match="direct discussion"):
+        answer_format(cited, HISTORY)
+    with pytest.raises(ValueError, match="direct discussion"):
+        compose_response_prompt(
+            world_discussion=True,
+            prior_dialogue=True,
+            answer_schema=answer_format(BASE_FORMAT, HISTORY)["schema"],
+        )
 
 
 @pytest.mark.parametrize("operation", ["adopt", "correct", "withdraw", None])
@@ -113,9 +148,6 @@ def test_component_is_scoped_to_direct_history_and_bound_to_the_manifest():
     from application_state.agent_conversation.creative_writer import GUIDANCE
 
     base = deepcopy(BASE_FORMAT)
-    base["schema"]["properties"]["answer_segments"] = {
-        "items": {"anyOf": [{"properties": {"kind": {"const": "discussion"}}}]}
-    }
     options = dict(world_discussion=True, direct_dialogue=True, prior_dialogue=True)
     prior = compose_response_prompt(**options, answer_schema=base["schema"])
     schema = answer_format(base, HISTORY)["schema"]

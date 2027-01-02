@@ -336,6 +336,9 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
         raise ValueError("Session records require completed session context")
     if recap_pages and (not world_discussion or direct_dialogue or related_page_instructions is not None):
         raise ValueError("Recap pages require a single World evidence contract")
+    if "creative_decision" in (answer_schema or {}).get("properties", {}) and (
+            not direct_dialogue or _segment_kinds(answer_schema) != ("discussion", "proposal")):
+        raise ValueError("Creative selection requires direct discussion")
     if direct_dialogue:
         if (not world_reply or task != "answer" or not answer_schema or _needs_citation_guidance(answer_schema)
                 or any((revision_offers, revision_reply, rules_instructions, related_page_instructions,
