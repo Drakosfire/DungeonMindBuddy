@@ -119,3 +119,9 @@ The [binding](../../src/application_state/agent_conversation/creative_decisions.
 - The storage owner must supply the current head, enforce atomic comparison on update, and reload all sources under current permissions. Archive alone does not revoke access. Exclude trashed, deleted and revoked sources. Never query an older matching revision as a substitute. Only after relevance selection may the writer receive the current creative choice as data. It grants no permission and cannot establish a played event.
 
 [Boundary tests](../../tests/test_creative_decisions.py) use typed selections. Persistence, autonomous selection and request integration remain separate proofs.
+
+### App storage contract
+
+[App 0309](../../src/application_state/migrations/versions/20270102_0309_creative_decisions.py) adds empty origin and revision tables without touching existing chats. The [store](../../src/application_state/agent_conversation/creative_store.py) has no active runtime caller yet. Pin the original scope in the same transaction that first accepts the Send. Never backfill ownership. Only the host supplies the live GM scope and dialogue authorization. Use the caller's transaction, recheck the selected head at use and preserve ordinary Send if memory is unavailable.
+
+A correction retires the preceding head atomically. A withdrawal supersedes it with a closed record. Trash suspends reuse. Erasing any source cascades through its dependent revisions, leaving any earlier superseded rows ineligible. Both tables participate in App fingerprints. Restore a complete App snapshot with a compatible reader and verify the fingerprint. Never reconstruct decisions by replaying dialogue or downgrade a populated store. The [database tests](../../tests/application_state/test_creative_decision_store.py) exercise the storage API with explicit selections and a test authorizer. They confer no model or production credit.
