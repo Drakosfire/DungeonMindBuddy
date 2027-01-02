@@ -6268,10 +6268,10 @@ class AgentConversationService:
         return self._trace_store().read_historical_passage(reference)
 
     def list_context_trace_attempts(
-        self, *, world_id: str, turn_id: UUID, include_exchange: bool = False,
+        self, *, world_id: str, turn_id: UUID, include_exchange: bool = False, trace_owner=None,
     ) -> list[TurnContextTraceV1]:
         return self._trace_store().list_attempts(
-            world_id=_world_id(world_id), turn_id=turn_id, include_exchange=include_exchange,
+            world_id=_world_id(world_id), turn_id=turn_id, include_exchange=include_exchange, trace_owner=trace_owner,
         )
 
     def authorize_related_recap_context(

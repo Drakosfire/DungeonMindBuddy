@@ -87,7 +87,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
-                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http"])
+                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -217,6 +217,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         with pytest.raises(ApplicationStateConflictError):
                             creative_recall.verify(conn, rows[-1], pin.model_copy(
                                 update={"reference_sha256": "0"*64}))
+                if case in ("http", "http_undo"):
+                    _private_trace_reads(app, patch, api, user, rows[-1].turn_id, url, latest, case)
                 if expected is None:
                     assert "lantern" not in str(payload)
             return current
@@ -262,7 +264,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case == "unrelated":
         question = "Create a desert encounter."
     expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
-    if case == "http":
+    if case in ("http", "http_undo"):
         from types import SimpleNamespace
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -337,3 +339,54 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             # owns the head even when Undo restored the original wording.
             send("Drop that.", "Understood.", change=("withdraw", None), reference=1)
     send(question, "A crowd gathers.", fresh=True, expected=exclusion if case == "exclude" else expected)
+
+
+
+def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
+    from fastapi.testclient import TestClient
+    from apps.live_control_server.routes import agent
+
+    app.include_router(agent.router, prefix="/api/live")
+    patch.setattr(agent, "enforce_native_graph_gm", lambda _: user)
+    patch.setattr(api, "enforce_native_graph_gm", lambda _: user)
+    path = f"/api/live/agent/worlds/managed/conversation/turns/{turn_id}/context-trace"
+    with TestClient(app) as reader:
+        result = reader.get(path)
+        assert result.status_code == 200, result.text[:200]
+        attempt = result.json()["attempts"][0]
+        trace = attempt["trace_id"]
+        provider = [item["provider_attempt_id"] for item in attempt["observations"]
+                    if item["kind"] == "prompt_reference"][-1]
+
+        def reads():
+            return [
+                reader.get(path), reader.get(f"{path}/{trace}/export"),
+                reader.get(f"{path}/{trace}/prompt/{provider}"),
+                reader.post(path + "/prompts", json={"prompts": [
+                    dict(trace_id=trace, provider_attempt_id=provider)]}),
+            ]
+
+        results = reads()
+        assert [r.status_code for r in results] == [200] * 4
+        assert all("silver mirror" in r.text for r in results[1:])
+        user.subject = "other"
+        assert [r.status_code for r in reads()] == [404] * 4
+        user.subject = "test"
+        if case == "http_undo":
+            corrected = reader.post(url, json=dict(
+                operation="correct", expected=latest["revision_sha256"],
+                replacement=dict(latest["choice"], adopted="blue lantern"),
+            ))
+            assert corrected.status_code == 200
+            assert [r.status_code for r in reads()] == [404] * 4
+            [current] = corrected.json()["choices"]
+            undone = reader.post(url, json=dict(operation="undo", expected=current["revision_sha256"]))
+            assert undone.status_code == 200
+            [restored] = undone.json()["choices"]
+            assert restored["choice"] == latest["choice"]
+            assert restored["revision_sha256"] != latest["revision_sha256"]
+            assert [r.status_code for r in reads()] == [404] * 4
+            return
+        forgotten = reader.post(url, json=dict(operation="forget", expected=latest["revision_sha256"]))
+        assert forgotten.status_code == 200
+        assert [r.status_code for r in reads()] == [404] * 4
