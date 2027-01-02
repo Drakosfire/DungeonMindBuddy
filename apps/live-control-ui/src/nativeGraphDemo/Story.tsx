@@ -103,7 +103,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · shared evidence</button>;
     });
   }
-  function developmentPreview(id:string){
+  function developmentPreview(id:string,prefix:string){
     const claim=claims.get(id)!;
     const label=names.get(id);
     const title=label && label!=="?" ? label : "See recorded details";
@@ -112,10 +112,10 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       .filter(field=>!included.has(field.toLowerCase()));
     const roles=claim.roles.map(([rid,role])=>role+" · "+names.get(rid));
     if(claim.predicate && claim.predicate!=="?")roles.splice(claim.roles[0]?.[1]==="actor"?1:0,0,"predicate · "+claim.predicate);
-    return <span className="story-preview story-cue">
-      <strong>Recap cue · </strong>{title}
-      {fields.length>0 && <small>{fields.join(" · ")}</small>}
-      {roles.length>0 && <small>{roles.join(" / ")}</small>}
+    const details=[fields.join(" · "),roles.join(" / ")].filter(Boolean).join(" / ");
+    return <span key={id} className="story-preview story-cue">
+      {prefix && <strong>{prefix} · </strong>}{title}
+      {details && <small>{details}</small>}
     </span>;
   }
   function previews(s:Chapter,members:string[],highlights:string[],pinned:string[],last?:string){
@@ -126,8 +126,8 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const closing=!fixed.size ? available.at(-1) : undefined;
     const extra=fixed.size<2 ? available[0] : undefined;
     return members.map(id=>{
-      if(fixed.has(id))return <span key={id} className="story-preview">{id===last && <strong>Last in group · </strong>}{names.get(id)}</span>;
-      if(id===closing || id===extra)return <Fragment key={id}>{developmentPreview(id)}</Fragment>;
+      if(fixed.has(id))return developmentPreview(id,id===last?"Last in group":"");
+      if(id===closing || id===extra)return developmentPreview(id,"Recap cue");
       return null;
     });
   }
