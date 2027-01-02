@@ -212,6 +212,7 @@ def test_invalid_exclusion_keeps_answer(field):
 def test_rejection_is_distinct_from_a_positive_pick():
     from application_state.agent_conversation.creative_writer import GUIDANCE
     from application_state.agent_conversation.creative_decisions import Constraint
+    assert "in the current message" in GUIDANCE and "null for no change" in GUIDANCE
     assert "without choosing anything, use constrain" in GUIDANCE
     assert "even without a prior choice" in GUIDANCE
     choice = dict(rejected=["kite"], unresolved=["maker"])

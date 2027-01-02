@@ -95,12 +95,12 @@ class Exclusion(_Record):
 class Revision(_Record):
     """A correction replaces the full state. Withdrawal carries no choice."""
 
-    operation: Literal["correct", "exclude", "withdraw"]
-    replacement: Choice | Exclusion | None
+    operation: Literal["correct", "constrain", "exclude", "withdraw"]
+    replacement: Choice | Constraint | Exclusion | None
 
     @model_validator(mode="after")
     def complete(self):
-        expected = {"correct": Choice, "exclude": Exclusion, "withdraw": type(None)}
+        expected = {"correct": Choice, "constrain": Constraint, "exclude": Exclusion, "withdraw": type(None)}
         if type(self.replacement) is not expected[self.operation]:
             raise ValueError("Creative revision does not match the requested change")
         return self
@@ -115,8 +115,6 @@ class Decision(_Record):
     def lineage(self):
         if len(self.sources) == 2 and self.choice is None:
             raise ValueError("A decision cannot begin with withdrawal")
-        if isinstance(self.choice, Constraint) and len(self.sources) != 2:
-            raise ValueError("A first constraint must name its original offer")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):
             raise ValueError("Creative decision crossed scopes")
@@ -175,17 +173,21 @@ def adopt(offers: tuple[Source, ...], gm: Source, selection: Adoption) -> Decisi
     )
 
 
-def pick_after_constraint(current: Decision, offer: Source, pick: Choice) -> Revision | None:
-    """Advance the same offer once. Only an explicit correction can lift a veto."""
+def extend_constraint(current: Decision, offer: Source, pick: Choice | Constraint) -> Revision | None:
+    """Carry the same offer forward. Only an explicit correction can lift a veto."""
     prior = current.choice
     if current.sources[0] != offer or not isinstance(prior, Constraint):
         return None
-    combined = Choice(
-        adopted=pick.adopted,
+    fields = dict(
         rejected=tuple(dict.fromkeys((*prior.rejected, *pick.rejected))),
         unresolved=tuple(dict.fromkeys((*prior.unresolved, *pick.unresolved))),
     )
-    return Revision(operation="correct", replacement=combined)
+    if isinstance(pick, Constraint):
+        combined = Constraint(**fields)
+        if combined == prior:
+            return None
+        return Revision(operation="constrain", replacement=combined)
+    return Revision(operation="correct", replacement=Choice(adopted=pick.adopted, **fields))
 
 
 def revise(
@@ -195,6 +197,8 @@ def revise(
     change = Revision.model_validate(change)
     if current.choice is None or digest(current) != expected:
         raise ValueError("Stale or withdrawn creative decision")
+    if change.operation == "constrain" and not isinstance(current.choice, Constraint):
+        raise ValueError("Cannot replace a settled choice with a constraint")
     return Decision(sources=(*current.sources, gm), choice=change.replacement)
 
 

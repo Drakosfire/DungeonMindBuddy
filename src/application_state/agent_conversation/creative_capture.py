@@ -10,7 +10,7 @@ from application_state.errors import (
 )
 
 from . import creative_store as store, repository
-from .creative_decisions import Adoption, Constraint, Decision, Revision, Scope, adopt, pick_after_constraint
+from .creative_decisions import Adoption, Constraint, Decision, Revision, Scope, adopt, extend_constraint
 from .creative_writer import FORMAT, split
 from .dialogue_projection import completed_pair, dialogue_messages, prior_base
 from .native_statement_input import digest
@@ -142,12 +142,14 @@ def _record(conn, turn, scope, proof):
     """,
         (scope.world, offer.turn, offer.turn),
     ).fetchall()
-    if isinstance(change, Constraint) or (
-        not lineages and isinstance(change, Revision) and change.operation == "exclude"
-    ):
-        if not lineages:
-            choice = change if isinstance(change, Constraint) else change.replacement
-            store.save(conn, scope, Decision(sources=(offer, gm), choice=choice), authorize)
+    if not lineages:
+        if isinstance(change, Constraint):
+            choice = change
+        elif isinstance(change, Revision) and change.operation == "exclude":
+            choice = change.replacement
+        else:
+            return
+        store.save(conn, scope, Decision(sources=(offer, gm), choice=choice), authorize)
         return
     if len(lineages) != 1:
         return
@@ -158,8 +160,9 @@ def _record(conn, turn, scope, proof):
     visible = {s.turn for s in offers}
     if any(s.turn not in visible for s in head.sources):
         return
-    if isinstance(change, Adoption):
-        change = pick_after_constraint(head, offer, change.choice)
+    if isinstance(change, (Adoption, Constraint)):
+        pick = change.choice if isinstance(change, Adoption) else change
+        change = extend_constraint(head, offer, pick)
         if change is None:
             return
     store.change(
