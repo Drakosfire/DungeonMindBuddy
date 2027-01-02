@@ -88,7 +88,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
                                   "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
-                                  "build_lore", "build_unrelated", "build_recap", "build_public"])
+                                  "build_lore", "build_unrelated", "build_recap", "build_public",
+                                  "build_reclaim", "build_revoked"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -159,7 +160,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     conversation_id=original))
             overrides = dict(conversation_baseline=capture_pointer())
             continuation = None
-            if fresh and case.removeprefix("optional_") in ("reclaim", "revoked"):
+            if fresh and case.removeprefix("optional_").removeprefix("build_") in ("reclaim", "revoked"):
                 from tests.test_plan_jev_writer import interrupt_unstarted_writer
                 from apps.live_control_server.services.build_construction_stream import reply_sink
                 token = reply_sink.set(lambda *_: None)
@@ -173,6 +174,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert bool(grant.first_read_offer) == optional
                 continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id),
                                     revision=lost.revision)
+                if case == "build_revoked":
+                    save_page(tmp_path, page.document_id, "Changed before recovery.")
                 if case in ("revoked", "optional_revoked"):
                     from application_state.agent_conversation.types import ConversationDeleteCommand
                     pointer = service.get_world_pointer(world)
@@ -184,7 +187,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 # The answer-only lease cannot resume a tool-capable dispatch.
                 assert not packets and "turn_continuation_unavailable" in result.text
                 return
-            if fresh and case == "revoked":
+            if fresh and case in ("revoked", "build_revoked"):
                 assert not wire.calls and (result.status_code in (409,503) or '"kind": "error"' in result.text)
                 return
             assert result.status_code == 200, result.text[-400:]
@@ -239,6 +242,15 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         with pytest.raises(ApplicationStateConflictError):
                             creative_recall.verify(conn, rows[-1], pin.model_copy(
                                 update={"reference_sha256": "0"*64}))
+                        if origin:
+                            creative_recall.verify(conn, rows[-1], pin)
+                            with psycopg.connect(application_state_dsn, autocommit=True) as other:
+                                for table in ("work_object", "page_metadata"):
+                                    with pytest.raises(psycopg.errors.LockNotAvailable):
+                                        other.execute(
+                                            f"SELECT 1 FROM content.{table} WHERE work_object_id=%s FOR UPDATE NOWAIT",
+                                            (page.document_id,),
+                                        )
                     if origin:
                         save_page(tmp_path, page.document_id, "A changed page.")
                         with psycopg.connect(application_state_dsn) as conn:
@@ -291,7 +303,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         question = "At the harbor festival, what did Névé hide?"
     if case in ("unrelated", "build_unrelated"):
         question = "Create a desert encounter."
-    expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional", "build_lore", "build_recap") else None
+    expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional", "build_lore", "build_recap", "build_reclaim") else None
     if case in ("http", "http_undo"):
         from types import SimpleNamespace
         from fastapi import FastAPI

@@ -60,7 +60,7 @@ def direct_work(work, execution):
     )
 
 
-def _destination(conn, turn):
+def _destination(conn, turn, *, lock):
     # World-level choices can accompany a private Build page. The page itself
     # supplies neither search terms nor authority to remember campaign prep.
     intent = turn.graph_context_execution.policy.action.intent
@@ -77,19 +77,19 @@ def _destination(conn, turn):
         WHERE w.work_object_id=%s AND w.world_id=%s AND w.kind='worldbuilding_source'
           AND w.status='active' AND w.object_revision=%s AND r.content_sha256=%s
           AND p.visibility_state='internal'
-        """,
+        """ + (" FOR SHARE OF w, p" if lock else ""),
         (UUID(work.object_id), turn.world_id, work.expected_revision, work.expected_content_sha256),
     ).fetchone() is not None
 
 
-def select(conn, turn, *, scope: Scope | None = None):
+def select(conn, turn, *, scope: Scope | None = None, lock_destination=False):
     """Match a topic in the GM's original brief, never the assistant's suggestions.
 
     Require corroboration beyond a single shared word. Ambiguous best matches
     abstain. No transcript, alternate candidate or identifier goes to the writer.
     """
 
-    if turn.sequence != 1 or not _destination(conn, turn):
+    if turn.sequence != 1 or not _destination(conn, turn, lock=lock_destination):
         return None
     rows = conn.execute(
         """
@@ -184,7 +184,7 @@ def bind(turn, execution, scope, resumed):
 
 
 def verify(conn, turn, pin):
-    selected = select(conn, turn)
+    selected = select(conn, turn, lock_destination=True)
     if not selected or selected[0] != pin:
         raise ApplicationStateConflictError(
             "Creative decision changed before authorization"
