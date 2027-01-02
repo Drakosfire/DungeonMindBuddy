@@ -1,11 +1,14 @@
 """Private scene cues follow admitted card identity between Prep and Run."""
 
+from contextlib import closing
 from uuid import UUID, uuid4
 
 import psycopg
 
+from application_state.content.service import commit_plan_in_connection
 from application_state.play.lifecycle import set_world_play_session_trash
 from application_state.play.service import get_world_play_run_aggregate
+from application_state.unit_of_work import checked_unit_of_work
 from tests.application_state.session_encounter_helpers import historical_world_run
 from tests.application_state.test_loose_ends_http import OWNER, WORLD, _change, _client, _seed
 from tests.application_state.test_play_runtime_world_runs_postgres import _create_world_plan
@@ -83,3 +86,39 @@ def test_private_pins_follow_an_exact_world_card_without_changing_decisions(appl
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM loose_ends.scene_pin").fetchone()[0] == 0
     assert client.get(f"{WORLD}/{thread_id}", headers=OWNER).json() == closed
+
+
+def test_prep_cue_reads_use_the_committed_adventure_while_a_save_holds_its_lock(application_state_dsn, monkeypatch):
+    _seed(application_state_dsn)
+    world = "lantern-reach"
+    document, revision = _create_world_plan(world)
+    thread_id = str(uuid4())
+    pin = {"thread_id": thread_id, "title": "Ask about the lantern", "cue": "Wait for a quiet moment."}
+    idea = {"cue_id": str(uuid4()), "title": "Light in the window", "cue": "Offer it if the party returns."}
+    pins_path = f"{WORLD}/scene-pins/prep/{document.work_object_id}/scene%3Agate"
+    ideas_path = pins_path + "/ideas"
+    player = {**OWNER, "X-Test-Subject": "player"}
+
+    with closing(_client(monkeypatch)) as client:
+        _change(client, {"action": "create", "thread_id": thread_id, "title": pin["title"]})
+        assert client.post(pins_path, headers=OWNER, json={
+            "thread_id": thread_id, "pinned": True, "cue": pin["cue"],
+        }).json() == [pin]
+        assert client.post(ideas_path, headers=OWNER, json=idea).json() == [idea]
+        # Bound a regression that tries to take the row lock already held by this test.
+        monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=500ms")
+        with checked_unit_of_work() as conn:
+            commit_plan_in_connection(
+                conn, str(document.work_object_id), revision.markdown.replace("id=scene:gate", "id=scene:hall"),
+                expected_revision=document.object_revision, expected_world_id=world,
+            )
+            for path, expected in ((pins_path, pin), (ideas_path, idea)):
+                response = client.get(path, headers=OWNER)
+                assert response.status_code == 200, response.text
+                assert response.headers["cache-control"] == "no-store"
+                assert response.json() == [expected]
+                assert client.get(path, headers=player).status_code == 403
+
+        for path in (pins_path, ideas_path):
+            assert client.get(path, headers=OWNER).status_code == 404
+            assert client.get(path.replace("scene%3Agate", "scene%3Ahall"), headers=OWNER).json() == []
