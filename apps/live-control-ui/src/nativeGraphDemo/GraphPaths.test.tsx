@@ -143,14 +143,17 @@ it("shows both witnesses and limits possible continuations to linked adjacent co
   const sessions=[1,2].map(session=>{
     const members=session===1?["0","1"]:["2"];
     return {campaign:"north-c1",session,source:String(session),
-      links:session===1?[]:[{id:"3",now:["2"],earlier:["0","1"]}],
+      links:session===1?[]:[{id:"3",now:["2"],earlier:["1","0","0"]}],
       segments:[{id:String(session),members,actions:[],activity:"combat",activities:[],highlights:[],reason:"combat cues"}],
       positions:Object.fromEntries([...members,...(session===2?["3"]:[])].map((id,index)=>[id,{line:1,scene:"Hall",order:"",index}]))};
   });
   render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions,unplaced:0}}} inspect={vi.fn()}/>);
   fireEvent.click(screen.getByText(/Earlier evidence/));
-  expect(screen.getByText(/Session 1 · First/)).toBeVisible();
-  fireEvent.click(screen.getByText(/Session 1 · Second/));
+  expect(screen.queryByText("First ↗")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:/Session 1 · 2 events/}));
+  const witnesses=screen.getAllByRole("button",{name:/^(First|Second) ↗/});
+  expect(witnesses.map(b=>b.textContent)).toEqual(["First ↗","Second ↗"]);
+  fireEvent.click(witnesses[1]);
   expect(screen.getByText(/Possible continuation · Session 2/)).toBeVisible();
   fireEvent.click(screen.getByText(/Possible continuation · Session 2/));
   expect(screen.getByText(/Possible continuation · Session 1/)).toBeVisible();
@@ -330,4 +333,20 @@ it("finds matching scene labels without claiming a role or merging names",async(
   expect(screen.queryByText("Hill")).toBeNull();
   fireEvent.click(screen.getByText("Clear"));
   expect(screen.getByText(/Suggested scenes/)).toHaveTextContent("3 events");
+});
+
+it("marks shared graph roles without treating equal text as identity",async()=>{
+  const {EarlierEvents}=await import("./EarlierEvents");
+  const chapter={campaign:"west",session:1,source:"d",segments:[],links:[],
+    positions:Object.fromEntries(["a","b"].map((id,index)=>[id,{index,scene:"Gate",order:"",line:null}]))};
+  const claims:Paths["claims"]=["a","b","l"].map(id=>({id,session:id==="l"?2:1,kind:id==="l"?"link":"event",
+    standing:"reported",modality:"account",predicate:"heard",category:null,uncertainty:"unclear",roles:[[id+"r","target",0]]}));
+  render(<EarlierEvents link={{id:"l",earlier:["a","b"],now:[]}} claims={new Map(claims.map(c=>[c.id,c]))}
+    names={new Map([["a","First"],["b","Second"],["ar","Ash"],["br","Ash"],["lr","Ash"]])}
+    where={new Map([["a",chapter],["b",chapter]])} group={id=>id==="ar"?"lr":id} go={vi.fn()}/>);
+  fireEvent.click(screen.getByRole("button"));
+  const rows=screen.getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Also on the link · target · Ash");
+  expect(rows[1]).not.toHaveTextContent("Also on the link");
+  expect(rows[1]).toHaveTextContent("unclear");
 });
