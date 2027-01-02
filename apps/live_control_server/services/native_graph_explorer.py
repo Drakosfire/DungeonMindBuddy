@@ -797,6 +797,8 @@ def _revalidate_compact_graph(bound, principal, conditional) -> str | None:
             return None
         base = display.current_base(principal, bound, head, conditional.admitted_support)
         phase = "verified_head_revalidation"
+        if conditional.can_restore_projection:
+            conditional.offer_persisted_projection(base)
         if not conditional.revalidation_matches(base):
             proof = conditional.retained_source_proof(base)
             if proof is None:
@@ -1161,7 +1163,7 @@ def graph(
     if (
         request.compact
         and conditional is not None
-        and conditional.revalidation is not None
+        and (conditional.revalidation is not None or conditional.can_restore_projection)
         and principal.auth_method != "hosted_guest"
         and (phase := _revalidate_compact_graph(bound, principal, conditional))
     ):
