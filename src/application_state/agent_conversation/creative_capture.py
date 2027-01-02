@@ -3,7 +3,7 @@
 import logging
 from uuid import UUID
 
-from psycopg import IntegrityError
+from psycopg import DataError, IntegrityError
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateNotFoundError,
@@ -78,6 +78,7 @@ def record(conn, turn, scope: Scope, proof):
             _record(conn, turn, scope, proof)
     except (
         ValueError,
+        DataError,
         IntegrityError,
         ApplicationStateConflictError,
         ApplicationStateNotFoundError,

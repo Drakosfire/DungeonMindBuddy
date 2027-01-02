@@ -51,6 +51,8 @@ class Choice(_Record):
     @model_validator(mode="after")
     def distinct(self):
         values = (self.adopted, *self.rejected, *self.unresolved)
+        if any("\x00" in value for value in values):
+            raise ValueError("Unsupported character in creative choice")
         if len(set(values)) != len(values):
             raise ValueError("Contradictory or duplicate creative choice")
         return self

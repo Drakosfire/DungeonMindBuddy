@@ -5178,7 +5178,8 @@ def test_direction_in_actual_world_writer(application_state_dsn, monkeypatch, tm
 
 @pytest.mark.parametrize("surface,condition", [("workspace", "normal"), ("build", "normal"),
     ("workspace", "out_of_range"), ("workspace", "unavailable"), ("build", "changed_page"),
-    ("workspace", "unbound"), ("workspace", "uncertain")])
+    ("workspace", "unbound"), ("workspace", "uncertain"), ("workspace", "nul"),
+    ("build", "no_origin"), ("build", "recap")])
 def test_local_creative_decision_capture(application_state_dsn, monkeypatch, tmp_path, request, surface, condition):
     """Script the provider only. Real Pi, HTTP, admitted history and App commits."""
     import asyncio
@@ -5189,15 +5190,22 @@ def test_local_creative_decision_capture(application_state_dsn, monkeypatch, tmp
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     origin = None
-    if surface == "build":
+    if surface == "build" and condition != "no_origin":
         from tests.page_fixtures import create_page_fixture, save_page
         from hashlib import sha256
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Harbor",
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
         body = "The harbor has two piers."
-        saved = save_page(tmp_path, page.document_id, body)
-        origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+        document_id = page.document_id
+        if condition == "recap":
+            from application_state.content import pages
+            document_id = str(uuid4())
+            pages.create_page(document_id=document_id, world_id="managed", title="Port visit",
+                campaign_id="east", require_processing_intent=True,
+                metadata=pages.PageMetadata(document_class="recap", recap_campaign_id="east", recap_session=1))
+        saved = save_page(tmp_path, document_id, body)
+        origin = dict(work=dict(kind="build", object_id=str(document_id),
             expected_revision=saved.revision, expected_content_sha256=sha256(body.encode()).hexdigest()))
     profile = dict(version="world_experiment_v1", creative_decisions=True)
     scripted = dict(kind="discussion", text="")
@@ -5230,6 +5238,8 @@ def test_local_creative_decision_capture(application_state_dsn, monkeypatch, tmp
         assert (GUIDANCE in body["instructions"]) == bool(i)
         if i:
             choice = dict(adopted="silver lantern" if i==2 else "lantern", rejected=["kite"], unresolved=["maker"])
+            if condition == "nul":
+                choice["adopted"] += "\x00"
             response["creative_decision"] = dict(operation=operation, offer_exchange=6 if condition=="out_of_range" else 0,
                                                  choice=None if i==3 else choice)
             if condition=="uncertain":
@@ -5251,7 +5261,7 @@ def test_local_creative_decision_capture(application_state_dsn, monkeypatch, tmp
             with psycopg.connect(application_state_dsn) as conn:
                 assert conn.execute("SELECT count(*) FROM agent.creative_origin").fetchone()[0] == i+1-(condition=="unbound")
                 current = conn.execute("SELECT turn_id, payload FROM agent.creative_revision WHERE NOT superseded").fetchall()
-                if i==0 or condition != "normal":
+                if i==0 or condition not in ("normal", "no_origin"):
                     assert current == []
                     if i:
                         return
