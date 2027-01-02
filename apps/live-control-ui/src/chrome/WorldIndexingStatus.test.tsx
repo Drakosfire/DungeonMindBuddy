@@ -29,10 +29,50 @@ it("refreshes after a save and clears the notice when indexing completes", async
   await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
   expect(result.current).toBe(true);
 
-  await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  await act(async () => vi.advanceTimersByTimeAsync(1_999));
+  expect(result.current).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(result.current).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it("uses the earlier check once per save and then returns to the regular interval", async () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(apiFetch)
+    .mockResolvedValueOnce({ pending_saved_changes: true })
+    .mockResolvedValueOnce({ pending_saved_changes: true })
+    .mockResolvedValueOnce({ pending_saved_changes: false });
+  const { result } = renderHook(() => useWorldIndexingStatus("river", false, "owner"));
+
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  expect(result.current).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await act(async () => vi.advanceTimersByTimeAsync(4_999));
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(result.current).toBe(false);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it("replaces the earlier scheduled check when a newer save is acknowledged", async () => {
+  vi.useFakeTimers();
+  const read = vi.mocked(apiFetch)
+    .mockResolvedValueOnce({ pending_saved_changes: true })
+    .mockResolvedValueOnce({ pending_saved_changes: false });
+  const { result } = renderHook(() => useWorldIndexingStatus("river", false, "owner"));
+
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  await act(async () => vi.advanceTimersByTimeAsync(1_000));
+  expect(result.current).toBe(true);
+  await act(async () => { fireEvent(window, new CustomEvent("buddy:document-saved")); });
+  expect(result.current).toBe(false);
+
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("discards a status read when leaving its World", async () => {
