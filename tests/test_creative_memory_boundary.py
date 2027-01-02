@@ -9,6 +9,7 @@ import pytest
 from application_state.agent_conversation.types import ConversationCommand, ReopenCommand
 from application_state.world_catalog.service import create_world
 from apps.live_control_server.services import pi_world_loop
+from tests.test_native_corpus_source_access import lane as source_lane  # noqa: F401
 from tests.test_plan_jev_harness import _world_discussion
 
 
@@ -84,7 +85,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 
 
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
-                                  "withdraw_adoption", "withdraw_correction", "ambiguous"])
+                                  "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
+                                  "optional_reclaim", "optional_revoked"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -98,6 +100,18 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
     def send(message, reply, *, change=None, fresh=False, expected=None, start=False, reference=0):
         pi_world_loop._shutdown()
+        lookup = fresh and case == "lookup"
+        optional = fresh and case.startswith("optional")
+        packets = []
+        pages = []
+        if lookup:
+            from tests.page_fixtures import create_page_fixture, save_page
+            page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+                kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+                authority_state="draft", visibility_state="internal")
+            text = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)." + "\n\n" + "Irrelevant background. " * 20
+            pages.append((save_page(tmp_path, page.document_id, text), text))
+
         def answer(body, response):
             if change:
                 operation, choice = change
@@ -126,7 +140,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     conversation_id=original))
             overrides = dict(conversation_baseline=capture_pointer())
             continuation = None
-            if fresh and case in ("reclaim", "revoked"):
+            if fresh and case.removeprefix("optional_") in ("reclaim", "revoked"):
                 from tests.test_plan_jev_writer import interrupt_unstarted_writer
                 from apps.live_control_server.services.build_construction_stream import reply_sink
                 token = reply_sink.set(lambda *_: None)
@@ -139,19 +153,29 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert grant.creative_recall and not wire.calls
                 continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id),
                                     revision=lost.revision)
-                if case == "revoked":
+                if case in ("revoked", "optional_revoked"):
                     from application_state.agent_conversation.types import ConversationDeleteCommand
                     pointer = service.get_world_pointer(world)
                     service.delete_conversation(ConversationDeleteCommand(world_id=world, command_id=uuid4(),
                         expected_pointer_revision=pointer.revision,
                         expected_active_conversation_id=pointer.active_conversation_id, conversation_id=original))
             result = asyncio.run(post(stream=True, overrides=overrides, continuation=continuation))
-            if fresh and case == "revoked":
+            if fresh and case in ("revoked", "optional_revoked"):
                 assert not wire.calls and (result.status_code in (409,503) or '"kind": "error"' in result.text)
                 return
             assert result.status_code == 200, result.text[-400:]
             current = service.get_world_pointer(world).active_conversation_id
             rows = service.list_turns(world, current)
+            if lookup:
+                assert len(packets) == 3, ([json.loads(b)["text"]["format"]["name"] for b in packets], result.text[-600:])
+                first, review, final = map(json.loads, packets)
+                assert [tool["name"] for tool in first["tools"]] == ["read_source"]
+                assert json.loads(first["input"][0]["content"])["creative_reference"] == dict(
+                    kind="gm_creative_choice", **revised)
+                assert review["text"]["format"]["name"] == "world_evidence_review"
+                assert all("humming lantern" not in str(body) for body in (review, final))
+                assert rows[-1].completion and rows[-1].assistant_text
+                return
             assert rows[-1].assistant_text == reply, result.text[-400:]
             if fresh:
                 assert len(rows) == 1 and len(decisions.provider_requests) == 2
@@ -168,7 +192,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert work["dialogue_reference"] == []
                 assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
                 assert ("creative_reference" in payload["instructions"]) == bool(expected)
-                assert not payload["tools"]
+                assert [tool["name"] for tool in payload["tools"]] == (["read_source"] if optional else [])
                 if expected:
                     from application_state.agent_conversation import creative_recall
                     from application_state.errors import ApplicationStateConflictError
@@ -184,9 +208,11 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
         with monkeypatch.context() as patch:
             return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if fresh else "build",
-                "direct", request, retry_probe=inspect, message_override=message,
-                experiment=(profile, [], None), creative_answer=answer,
-                writer_segments=[dict(kind="discussion", text=reply)])
+                "native_pages" if lookup else "direct", request, retry_probe=inspect, message_override=message,
+                experiment=(profile, packets, None), creative_answer=answer,
+                native_pages=pages, review_move="finish" if lookup else None,
+                first_read="read" if lookup else "prose" if optional else None,
+                writer_segments=None if lookup else [dict(kind="discussion", text=reply)])
 
     original = send(offer, "A bronze kite or a singing lantern.")
     send("Keep the second, drop the kite, leave the maker open.",
@@ -211,6 +237,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case in ("tie", "trashed_tie"):
         duplicate = send(offer, "An urn or a bell.", start=True)
         send("Keep the bell.", "Agreed.", change=("adopt", dict(adopted="bell", rejected=[], unresolved=[])))
+    if case == "lookup":
+        question = "At the harbor festival, what did Névé hide?"
     if case == "unrelated":
         question = "Create a desert encounter."
-    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim") else None)
+    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim", "optional", "optional_reclaim") else None)

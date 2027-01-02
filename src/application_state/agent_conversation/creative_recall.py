@@ -28,14 +28,10 @@ GUIDANCE = (
 
 def eligible(execution):
     from .direction_binding import creative
-    from .first_read import eligible as offers_tool
     from .native_evidence_view import direct_selection
 
-    if (
-        not creative(execution)
-        or not direct_selection(execution)
-        or offers_tool(execution)
-    ):
+    # An optional lookup is still a direct discussion until a read occurs.
+    if not creative(execution) or not direct_selection(execution):
         return False
     intent = execution.policy.action.intent
     return (
