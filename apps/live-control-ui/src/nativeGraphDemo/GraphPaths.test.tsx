@@ -403,3 +403,25 @@ it("bounds qualified cues in reading order without displacing a decision",async(
   for(const field of ["actor · Courier","predicate · carries","target · Parcel","Delivery unknown","reported","plan"])
     expect(pinned).toHaveTextContent(field);
 });
+
+it("shows qualified actions once beside the collapsed scene, preserving inspection",async()=>{
+  const {Story}=await import("./Story");
+  const graph={nodes:["Opening","Two charges","The guard retreats","Rider"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["0","1","2"].map(id=>({id,session:8,kind:"event",roles:[["3","actor",0]],
+    standing:"reported",predicate:"moves",modality:"completed",category:null,uncertainty:id==="1"?"Target uncertain":null}));
+  const segment={id:"x",members:["0","1","2"],actions:["1","2"],activity:"combat",activities:[],highlights:["0","2"],reason:"combat cues"};
+  const session={campaign:"north-c1",session:8,source:"source",links:[],segments:[segment],
+    positions:Object.fromEntries(claims.map((c,index)=>[c.id,{line:9,scene:"Gate",order:"first",index,
+      development:index===1?"revises" as const:undefined}]))};
+  const inspect=vi.fn();
+  render(<Story graph={graph} initial={null} paths={{claims,groups:[],related:[],narrative:{sessions:[session],unplaced:0}}} inspect={inspect}/>);
+  const toggle=screen.getByText("Inspect 1 highlight · completed");
+  fireEvent.click(toggle);
+  const list=toggle.closest("details")!;
+  expect(list).toHaveTextContent("Two charges");
+  expect(list).toHaveTextContent("Target uncertain");
+  expect(list).toHaveTextContent("actor · Rider");
+  expect(list).not.toHaveTextContent("The guard retreats");
+  fireEvent.click(within(list).getByRole("button",{name:"Inspect evidence ↗"}));
+  expect(inspect).toHaveBeenCalledWith("1");
+});

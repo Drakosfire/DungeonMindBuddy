@@ -125,11 +125,15 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     // Retain the closing cue when there is no pinned outcome. Add earlier context in reading order.
     const closing=!fixed.size ? available.at(-1) : undefined;
     const extra=fixed.size<2 ? available[0] : undefined;
-    return members.map(id=>{
-      if(fixed.has(id))return developmentPreview(id,id===last?"Last in group":"");
-      if(id===closing || id===extra)return developmentPreview(id,"Recap cue");
-      return null;
-    });
+    const selected=new Map<string,string>();
+    for(const id of members){
+      if(fixed.has(id))selected.set(id,id===last?"Last in group":"");
+      else if(id===closing || id===extra)selected.set(id,"Recap cue");
+    }
+    return selected;
+  }
+  function renderPreviews(selected:Map<string,string>){
+    return Array.from(selected,([id,label])=>developmentPreview(id,label));
   }
   function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
@@ -141,14 +145,17 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
     // Extraction order can end on an attempt or an unresolved cliffhanger.
     const last=g.activity==="combat" ? g.members.at(-1) : undefined;
-    const more=g.highlights.filter(id=>!pinned.includes(id));
+    const shown=previews(s,g.members,g.highlights,pinned,last);
+    // An action can carry a change cue even if it wasn't highlighted.
+    const more=g.members.filter(id=>!shown.has(id) && (g.highlights.includes(id) ||
+      (g.actions.includes(id) && ["resolves","revises","unresolved","wording"].includes(s.positions[id].development??""))));
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
       <summary>
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {previews(s,g.members,g.highlights,pinned,last)}
+        {renderPreviews(shown)}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
@@ -160,8 +167,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     {more.length>0 && <details className="story-developments">
       <summary>Inspect {count(more.length,"highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
       <ol>{more.map(id=><li key={id}>
-        <small>{unique([claims.get(id)?.standing??"",claims.get(id)?.modality??"",claims.get(id)?.predicate??""]).join(" · ")}</small>
-        <p>{names.get(id)}</p>
+        {developmentPreview(id,g.actions.includes(id)?"Action cue":"")}
         <div className="story-tools"><button onClick={()=>inspect(id)}>Inspect evidence ↗</button></div>
       </li>)}</ol>
     </details>}
@@ -192,7 +198,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
           <span className="story-tag">Related passages</span> <b>{parent.label}</b>
           <small>{count(members.length,"event")} · {count(children.length,"group")}</small>
           <span>{unique(children.map(child=>child.activity)).join(" · ")}</span>
-          {previews(s,members,highlights,highlights.slice(-1))}
+          {renderPreviews(previews(s,members,highlights,highlights.slice(-1)))}
         </summary>
         <small>Consecutive entries share a scene label. Each group keeps its own evidence.</small>
         {children.map(child=>segment(s,child))}
