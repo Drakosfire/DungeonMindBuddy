@@ -24,8 +24,13 @@ def _supplement(frame, step, fixtures):
             expected = (kind, title, fixtures[variant]["laterPlan"])
         else:
             raise ValueError("Unexpected saved work in review")
+        allowed = [expected]
+        if expected[0] == "plan":
+            # Archived frames predate the selected scene label.
+            scene = "Ferry" if variant == "memory" else "Lantern"
+            allowed.append(("plan", f"Saved Adventure · selected scene only · {scene}", expected[2]))
         require(
-            (work.get("kind"), work.get("title"), work.get("text", "").strip()) == expected
+            (work.get("kind"), work.get("title"), work.get("text", "").strip()) in allowed
             and work["truncated"] is False,
             "Unexpected saved work in review",
         )

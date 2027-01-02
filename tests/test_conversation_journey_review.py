@@ -173,7 +173,10 @@ def test_review_supplement_rejects_unbound_saved_work():
     assert sources._supplement(frame, step, fixtures) == dict(
         saved_work=dict(title=work["title"], kind="plan", text=work["text"])
     )
-    for change in (dict(title="Other"), dict(kind="run"), dict(truncated=True), dict(text="unrelated")):
+    current = work | dict(title="Saved Adventure · selected scene only · Lantern")
+    assert sources._supplement(dict(saved_work=current), step, fixtures)["saved_work"]["title"] == current["title"]
+    for change in (dict(title="Other"), dict(title="Saved Adventure · selected scene only · Ferry"),
+                   dict(kind="run"), dict(truncated=True), dict(text="unrelated")):
         with pytest.raises(ValueError, match="Unexpected saved work"):
             sources._supplement(dict(saved_work=work | change), step, fixtures)
     with pytest.raises(ValueError, match="Unexpected saved work"):
@@ -216,6 +219,7 @@ def test_review_handles_build_and_unavailable_work():
         ("bridge", "Build", "build", "Salt Road", "The crew is taking a salt wagon to market."),
         ("standard", "Build", "build", "Travel", "Travel."),
         ("memory", "Adventure Prep", "plan", "Saved Adventure", "Travel."),
+        ("memory", "Adventure Prep", "plan", "Saved Adventure · selected scene only · Ferry", "Travel."),
     ]:
         step = dict(variant=variant, page=page)
         work = dict(kind=kind, title=title, text=text, truncated=False)

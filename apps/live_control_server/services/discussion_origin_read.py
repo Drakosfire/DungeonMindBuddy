@@ -2,10 +2,10 @@
 from hashlib import sha256
 from uuid import uuid4
 
-from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+from application_state.agent_conversation.model_markdown import project_retained_source_markdown, retained_quote_locator
 from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES, SavedDiscussionExcerpt
 
-from .plan_playable_body_target import PlayableTarget, selected_playable_source_for_read
+from .plan_playable_body_target import PlayableTarget, selected_playable_excerpt
 
 
 def orientation_text(text):
@@ -83,7 +83,13 @@ def _excerpt(world, origin, work, *, orientation=False):
         if sha256(text.encode()).hexdigest() != pin.expected_content_sha256:
             raise ValueError("Saved text changed")
         if target := origin.playable_target:
-            text = selected_playable_source_for_read(text, PlayableTarget(target.kind, target.id))
+            heading, text = selected_playable_excerpt(text, PlayableTarget(target.kind, target.id))
+            # The excerpt can be complete for one card without covering the Adventure.
+            title = f"{title} · selected {target.kind} only"
+            # Hide Build and Adventure navigation, including automatic links.
+            heading, _ = retained_quote_locator(heading, saved_citations=True)
+            if heading:
+                title += f" · {heading}"
     # Resolve scope on the exact bytes first. Remove product-only locators
     # before taking a bounded excerpt so truncation cannot split a control.
     title = project_retained_source_markdown(title)

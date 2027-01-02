@@ -1,5 +1,7 @@
 from types import SimpleNamespace as NS
 
+import pytest
+
 from apps.live_control_server.services.discussion_origin_read import orientation_text
 from application_state.agent_conversation.native_execution import orientation_origin
 from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
@@ -64,3 +66,39 @@ def test_open_page_target_menu():
         first_id=None, last_id=None, requires_recap=False, campaign=None, session=None,
         session_literal=None, background_campaigns=[], replacement="Bells.", page_reference="", quote=""))
     assert args.section_id == "section2"
+
+
+@pytest.mark.parametrize("surface", ["build", "adventure"])
+def test_saved_adventure_names_only_the_pinned_scene(surface):
+    from hashlib import sha256
+
+    from application_state.agent_conversation.types import DiscussionOriginWorkV1
+    from apps.live_control_server.services.discussion_origin_read import _excerpt
+
+    markdown = (
+        "<!-- dmb-playable-element:v1 kind=scene id=scene:first -->\n"
+        f"## Opening <https://buddy.dungeonmind.net/{surface}?documentId=11111111-2222-4333-8444-555555555555>\nThe procession starts.\n"
+        "<!-- dmb-playable-element:v1 kind=scene id=scene:second -->\n"
+        "## Confrontation\nTwo thieves."
+    )
+    digest = sha256(markdown.encode()).hexdigest()
+    origin = DiscussionOriginWorkV1.model_validate(dict(
+        work=dict(kind="plan", object_id="plan", expected_revision=8,
+                  expected_revision_n=5, expected_content_sha256=digest),
+        playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:first"),
+        scene_saved=True,
+    ))
+    work = NS(world_id="world", owner_id="world", owner_kind="world", kind="plan",
+              object_id="plan", revision=8, changed_since_expected=False, plan_markdown=markdown,
+              content_basis=NS(document_id="plan", world_id="world", object_revision=8,
+                               revision_n=5, content_sha256=digest))
+    excerpt = _excerpt("world", origin, work)
+    assert excerpt.title.startswith("Saved Adventure · selected scene only · Opening")
+    assert "11111111" not in excerpt.title and "documentId" not in excerpt.title
+    assert excerpt.text.strip() == "The procession starts."
+    assert not excerpt.truncated
+    framed = _excerpt("world", origin, work, orientation=True)
+    assert framed.title == excerpt.title and framed.text == "Title only" and framed.truncated
+    work.plan_markdown = markdown.replace("Opening", "Changed")
+    with pytest.raises(ValueError, match="Saved text changed"):
+        _excerpt("world", origin, work)
