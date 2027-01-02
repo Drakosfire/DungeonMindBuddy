@@ -4,6 +4,7 @@ import { DocumentReferenceSurfaceHost } from './documentReference/DocumentRefere
 import type { ComponentType, ReactNode } from "react";
 import { graphStartupTimingEnabled, warmGraphStartupForTiming } from "./nativeGraphDemo/graphStartupTiming";
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
+import { directOwnerGraphView } from "./appEntryShared";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
@@ -46,8 +47,8 @@ export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReu
   const graphStatus = selectedWorld.kind === "managed" ? selectedWorld.graphStatus : undefined;
   const graphReady = graphStatus === undefined || graphStatus === "active";
   // Start the read while the admitted Graph's renderer is still loading.
-  const directSessions = route === "graph" && new URLSearchParams(window.location.search).get("view") === "sessions";
-  const warmGraph = graphReady && !directSessions && (graphStartupTimingEnabled
+  const directGraphRead = route === "graph" && directOwnerGraphView(new URLSearchParams(window.location.search), worldId);
+  const warmGraph = graphReady && !directGraphRead && (graphStartupTimingEnabled
     ? warmGraphStartupForTiming && route !== "players" && route !== "combat" && route !== "statblock"
     : route === "graph" && pageAdmitted);
   const graphOwner = auth.status === "authenticated" ? auth.subject : auth.status;

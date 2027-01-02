@@ -1,7 +1,6 @@
 import { handoffPhrase } from "./handoff";
 import {useMemo, useState} from "react";
-import type {NativeGraph} from "./nativeGraphDemoApi";
-import type {Paths,Claim} from "./graphPaths";
+import type {Paths,Claim,PathNames} from "./graphPaths";
 
 const kinds = {
   character:"Characters", location:"Locations", organization:"Organizations and factions",
@@ -20,7 +19,7 @@ interface Entry {
   scene?:string;
 }
 
-export function directory(graph:NativeGraph,paths:Paths){
+export function directory(graph:PathNames,paths:Paths){
   const names=new Map(graph.nodes.map(n=>[n.id,n.name]));
   const root=new Map<string,string>();
   for(const group of paths.groups)for(const id of group)root.set(id,group[0]);
@@ -73,7 +72,7 @@ export function directory(graph:NativeGraph,paths:Paths){
 }
 
 interface Props {
-  graph:NativeGraph;
+  graph:PathNames;
   paths:Paths;
   initial?:string|null;
   findScenes?(label:string):void;

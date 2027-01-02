@@ -18,8 +18,19 @@ const DirectSessions = deferredComponent(
   "Sessions",
 );
 
+const DirectConnections = deferredComponent(
+  () => import("./nativeGraphDemo/DirectSessions").then(module => ({default: module.DirectConnections})),
+  "Connections",
+);
+
 export type GraphClient = ManagedNativeGraphApiClient["api"];
 export const WarmWorldGraph = createContext<GraphClient | null>(null);
+
+export function directOwnerGraphView(params: URLSearchParams, worldId?: string | null) {
+  const view = params.get("view");
+  if (!worldId || params.get("world") !== worldId || params.get("node") || params.get("edge")) return null;
+  return view === "sessions" || view === "connections" ? view : null;
+}
 
 export function ManagedWorldGraph({ worldId, worldTitle, stateScopeId, openBuildHref, freshInitialRead = false }: {
   readonly worldId?: string;
@@ -35,9 +46,10 @@ export function ManagedWorldGraph({ worldId, worldTitle, stateScopeId, openBuild
   const linkedEdgeId = worldId && params.get("world") === worldId ? params.get("edge") : null;
   const currentApi = useMemo(() => api && freshInitialRead
     ? { ...api, readInitialGraph: () => api.readGraph() } : api, [api, freshInitialRead]);
-  if (currentApi?.readSessions && worldId && params.get("world") === worldId &&
-      params.get("view") === "sessions" && !linkedNodeId && !linkedEdgeId) {
-    return <DirectSessions key={stateScopeId} api={currentApi} world={worldId} title={worldTitle} scope={stateScopeId}/>;
+  const directView = directOwnerGraphView(params, worldId);
+  if (currentApi?.readSessions && worldId && directView) {
+    const View = directView === "connections" ? DirectConnections : DirectSessions;
+    return <View key={stateScopeId} api={currentApi} world={worldId} title={worldTitle} scope={stateScopeId}/>;
   }
   return currentApi
     ? <NativeGraphDemo api={currentApi} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} linkedNodeId={linkedNodeId} linkedEdgeId={linkedEdgeId} />

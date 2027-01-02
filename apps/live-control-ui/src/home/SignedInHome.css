@@ -121,4 +121,5 @@
   color: #241a10;
 }
 .signed-in-home--workspace .signed-in-home__world-actions > button:last-of-type:hover { background: #ffdb97; }
+.signed-in-home__graph-links { display: flex; gap: .5rem; flex-wrap: wrap; }
 .signed-in-home__sessions { background: #241a10de; color: #ffe1a8; }
