@@ -57,7 +57,7 @@ class _LastIndex:
 
     def read(self, key, build):
         if key is None:
-            return build()
+            return build(), monotonic()
         with self.lock:
             item = self.slot
             if item and item[0] == key and monotonic() < item[1]:
@@ -77,8 +77,9 @@ class _LastIndex:
                     self.slot = None
             future.set_exception(exc)
             raise
-        future.set_result(index)
-        return index
+        ready = index, monotonic()
+        future.set_result(ready)
+        return ready
 
 
 _retained = _LastIndex()
@@ -132,22 +133,11 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
     support = _support(bound)
     if sessions and support is None:
         raise stale
-    roles = _roles(bound)
-    graph = roles[0]
-    # Keep every eligible predicate on these subjects. Sessions must detect
-    # conflicting admitted labels even when a label does not match a role.
-    root_subjects = frozenset(graph.claims.keys() | graph.roles.keys())
-    query_spec = replace(_SHARED_QUERY if support is not None else _QUERY, root_subjects=root_subjects)
-    key = None if support is None else (
-        principal, request.managed_world_id, request.native_world_id, request.binding_version,
-        head, context.projection, support, query_spec,
-    )
+    def build(query_spec):
+        def authorize(_conn, query, projection):
+            explorer._assert_binding(bound, principal, authorize_after_read=True)
+            return query == query_spec and projection == context.projection
 
-    def authorize(_conn, query, projection):
-        explorer._assert_binding(bound, principal, authorize_after_read=True)
-        return query == query_spec and projection == context.projection
-
-    def build():
         try:
             selected = read_visible_record_facts(
                 context.database, query=query_spec, request=context.projection,
@@ -162,13 +152,36 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
             context.database, head, selected.head.source_epoch,
         ):
             raise stale
-        labels = {} if key is not None else None
+        labels = {} if support is not None else None
         entries = admitted_index(selected.assertions, labels=labels)
         if support is not None and _support(bound) != support:
             raise stale
         return entries, labels
 
-    entries, labels = _retained.read(key, build)
+    roles_started = monotonic()
+    roles = _roles(bound)
+    for _ in range(2):
+        graph = roles[0]
+        # Sessions needs all eligible predicates on these subjects to detect
+        # conflicting admitted labels, including labels that match no role.
+        root_subjects = frozenset(graph.claims.keys() | graph.roles.keys())
+        query_spec = replace(_SHARED_QUERY if support is not None else _QUERY, root_subjects=root_subjects)
+        key = None if support is None else (
+            principal, request.managed_world_id, request.native_world_id, request.binding_version,
+            head, context.projection, support, query_spec,
+        )
+        (entries, labels), ready_at = _retained.read(key, lambda: build(query_spec))
+        if ready_at < roles_started:
+            break
+        # After waiting for facts, use the current App journal. If a subject
+        # appeared during the read, qualify the expanded set under the same pin.
+        roles_started = monotonic()
+        roles = _roles(bound)
+        current = roles[0]
+        if current.claims.keys() <= root_subjects and current.roles.keys() <= root_subjects:
+            break
+    else:
+        raise stale
     return InspectionPin(**request.model_dump()), entries, head, support, labels, roles
 
 
