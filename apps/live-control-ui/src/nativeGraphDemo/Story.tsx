@@ -145,9 +145,13 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     // Extraction order can end on an attempt or an unresolved cliffhanger.
     const last=g.activity==="combat" ? g.members.at(-1) : undefined;
     const shown=previews(s,g.members,g.highlights,pinned,last);
-    // An action can carry a change cue even if it wasn't highlighted.
-    const more=g.members.filter(id=>!shown.has(id) && (g.highlights.includes(id) ||
-      (g.actions.includes(id) && ["resolves","revises","unresolved","wording"].includes(s.positions[id].development??""))));
+    // Rescues and other changes can occur outside individual attack cues.
+    const more=g.members.filter(id=>{
+      if(shown.has(id))return false;
+      const cue=s.positions[id].development;
+      return g.highlights.includes(id) || cue==="resolves" || cue==="revises" ||
+        (g.actions.includes(id) && (cue==="unresolved" || cue==="wording"));
+    });
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
       <summary>
@@ -166,7 +170,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     {more.length>0 && <details className="story-developments">
       <summary>Inspect {count(more.length,"highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
       <ol>{more.map(id=><li key={id}>
-        {developmentPreview(id,g.actions.includes(id)?"Action cue":"")}
+        {developmentPreview(id,g.actions.includes(id)?"Action cue":s.positions[id].development==="resolves"?"Marked as resolving":s.positions[id].development==="revises"?"Marked as revising":"")}
         <div className="story-tools"><button onClick={()=>inspect(id)}>Inspect evidence ↗</button></div>
       </li>)}</ol>
     </details>}
