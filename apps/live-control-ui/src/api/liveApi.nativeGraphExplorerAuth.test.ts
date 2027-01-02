@@ -1787,6 +1787,38 @@ it("replays only the original one-request Page save on hosted Buddy", async () =
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  { method: "authored", kind: "worldbuilding_source", documentClass: "lore", writerOk: true, indexes: true },
+  { method: "legacy", kind: "worldbuilding_source", documentClass: "recap", writerOk: true, indexes: true },
+  { method: "authored", kind: "worldbuilding_source", documentClass: "recap", writerOk: false, indexes: false },
+  { method: "adventure", kind: "plan", documentClass: null, writerOk: true, indexes: false },
+  { method: "legacy", kind: "runbook", documentClass: null, writerOk: true, indexes: false },
+])("checks indexing for $method $documentClass $kind writes only when a search source saved ($writerOk)", async ({
+  method, kind, documentClass, writerOk, indexes,
+}) => {
+  const api = await setup();
+  hostedOrigin();
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    writer_ok: writerOk,
+    committed_record: { kind, document_class: documentClass, world_id: "managed" },
+  }));
+  const dispatch = vi.spyOn(window, "dispatchEvent");
+  const request = { world_id: "managed", document_id: "saved-doc", markdown: "Saved text", expected_revision: 2 };
+  if (method === "authored") {
+    await api.saveAuthoredPage({ ...request, expected_working_copy_revision: 4 });
+  } else if (method === "adventure") {
+    await api.savePlanEditor({ ...request, title: "Adventure" });
+  } else {
+    await api.commitTiptapMarkdownWrite({ ...request, writer_confirm_token: "test-confirmed" });
+  }
+  const documentEvents = dispatch.mock.calls.map(([event]) => event as CustomEvent)
+    .filter(event => event.type === "buddy:document-saved" || event.type === "buddy:search-source-saved");
+  expect(documentEvents.map(event => [event.type, event.detail])).toEqual([
+    ["buddy:document-saved", "saved-doc"],
+    ...(indexes ? [["buddy:search-source-saved", "managed"]] : []),
+  ]);
+});
+
 it("sends one exact Plan editor save through the hosted transport", async () => {
   const api = await setup();
   hostedOrigin();
