@@ -359,6 +359,7 @@ def test_stale_recap_binding_defers_before_publication(tmp_path, monkeypatch, ap
         unrelated = [
             replace(stale, object_revision=stale.object_revision + 1),
             replace(stale, recap_session=32),
+            replace(stale, native_world_id="foreign-native-world"),
             replace(stale, binding_version=first.binding_version),
             replace(stale, binding_recheck=False),
         ]
@@ -714,7 +715,8 @@ def test_background_search_wakes_after_commit(tmp_path, monkeypatch):
     asyncio.run(asyncio.wait_for(run(), timeout=5))
 
 
-def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pause_in_batch", [False, True])
+def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_path, monkeypatch, pause_in_batch):
     import asyncio
     import threading
     from contextlib import nullcontext
@@ -728,6 +730,9 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
     conn = SimpleNamespace(transaction=nullcontext, close=lambda: None)
     monkeypatch.setattr(transactions, "connect", lambda _: conn)
     older = [SimpleNamespace(generation=n, document_class=None, recap_session=None, binding_recheck=False) for n in (1, 2)]
+    if pause_in_batch:
+        older[0] = SimpleNamespace(generation=1, document_class="recap", recap_session=8,
+                                   recap_campaign_id="campaign", binding_recheck=True, world_id="previous")
     saved = [SimpleNamespace(generation=3, document_class="recap", recap_session=104, binding_recheck=False)]
     source_id = UUID(int=3)
     started, release = threading.Event(), threading.Event()
@@ -746,7 +751,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
 
         def publish(root, work, *, authorize_world):
             seen.append(work.generation)
-            if work.generation == 1:
+            if work.generation == 1 and not pause_in_batch:
                 started.set()
                 assert release.wait(5)
                 raise TimeoutError("Older recovery work failed")
@@ -754,6 +759,13 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
                 loop.call_soon_threadsafe(stop.set)
             return True
 
+        def preflight(work_items):
+            assert pause_in_batch and work_items == older[:1]
+            started.set()
+            assert release.wait(5)
+            raise TimeoutError("Recovery batch could not verify the retained records")
+
+        monkeypatch.setattr(search, "stale_recap_bindings", preflight)
         monkeypatch.setattr(search, "pending_document_search_work", pending)
         monkeypatch.setattr(search, "publish_pending_page", publish)
         monkeypatch.setattr(search, "publish_pending_recap", publish)
@@ -762,7 +774,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             assert await asyncio.to_thread(started.wait, 5)
             with transactions.unit_of_work() as active:
                 wake_search_after_page_save(active, world_id="recent", source_id=source_id)
-                assert seen == [1]
+                assert seen == ([] if pause_in_batch else [1])
             release.set()
             await asyncio.wait_for(worker, 5)
         finally:
@@ -771,7 +783,7 @@ def test_background_search_publishes_committed_recap_between_recovery_jobs(tmp_p
             await worker
 
     asyncio.run(run())
-    assert seen == [1, 3, 2]
+    assert seen == ([3, 1, 2] if pause_in_batch else [1, 3, 2])
 
 
 def test_search_stops_on_translated_auth_failure(tmp_path, monkeypatch):
