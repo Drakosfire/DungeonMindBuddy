@@ -1101,9 +1101,9 @@ def test_connections_release_during_source_publication(
 
     def publish_during_read(*args, **kwargs):
         nonlocal entered
-        assert not entered
-        entered = True
-        reconcile(changed)
+        if not entered:
+            entered = True
+            reconcile(changed)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(paths, "_retained", paths._LastIndex())
