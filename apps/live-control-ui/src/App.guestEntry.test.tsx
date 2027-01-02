@@ -1021,10 +1021,12 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");
+    expect(screen.getByRole("link", { name: "Open sessions" })).toHaveAttribute("href", "/graph?world=world-a&view=sessions");
     await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
     await user.click(await screen.findByRole("button", { name: "World B", exact: true }));
     expect(await screen.findByRole("link", { name: "Continue World B" })).toHaveAttribute("href", "/build?world=world-b");
     expect(screen.queryByRole("link", { name: "Continue World A" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open sessions" })).toHaveAttribute("href", "/graph?world=world-b&view=sessions");
     expect(localStorage.getItem(storageKey)).toBe(remembered);
     act(() => window.history.back());
     expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");
