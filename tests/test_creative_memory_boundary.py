@@ -83,7 +83,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert reopened == original and restored == exchanges
 
 
-@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked"])
+@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
+                                  "withdraw_adoption", "withdraw_correction", "ambiguous"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -95,12 +96,12 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     revised = dict(initial, adopted="humming lantern")
     question = "At the harbor festival, suggest a complication."
 
-    def send(message, reply, *, change=None, fresh=False, expected=None, start=False):
+    def send(message, reply, *, change=None, fresh=False, expected=None, start=False, reference=0):
         pi_world_loop._shutdown()
         def answer(body, response):
             if change:
                 operation, choice = change
-                response["creative_decision"] = dict(operation=operation, offer_exchange=0, choice=choice)
+                response["creative_decision"] = dict(operation=operation, offer_exchange=reference, choice=choice)
             return response
 
         def inspect(service, world, capture_pointer, post, wire, decisions, **_):
@@ -188,10 +189,23 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 writer_segments=[dict(kind="discussion", text=reply)])
 
     original = send(offer, "A bronze kite or a singing lantern.")
-    send("Keep the second, drop the kite, leave the maker open.", "Agreed.", change=("adopt", initial))
+    send("Keep the second, drop the kite, leave the maker open.",
+         "Agreed. Add a bell?" if case == "ambiguous" else "Agreed.", change=("adopt", initial))
+    if case == "ambiguous":
+        # The adoption also introduced another offer. An index alone cannot
+        # distinguish the two decisions, so neither one may be withdrawn.
+        send("Keep the bell too.", "Agreed.", change=("adopt", dict(
+            adopted="bell", rejected=[], unresolved=[])), reference=1)
+        send("Drop the idea.", "Which one?", change=("withdraw", None), reference=1)
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute("""SELECT count(*) FROM agent.creative_revision
+                WHERE NOT superseded AND payload->'choice' <> 'null'::jsonb""").fetchone() == (2,)
+        return
     send("Make it hum instead.", "It hums.", change=("correct", revised))
-    if case == "withdraw":
-        send("Drop the idea.", "Done.", change=("withdraw", None))
+    if case.startswith("withdraw"):
+        ref = {"withdraw": 0, "withdraw_adoption": 1, "withdraw_correction": 2}[case]
+        send("Drop the idea.", "Done.", change=("withdraw", None), reference=ref)
     if case == "disabled":
         profile.pop("creative_decisions")
     if case in ("tie", "trashed_tie"):
