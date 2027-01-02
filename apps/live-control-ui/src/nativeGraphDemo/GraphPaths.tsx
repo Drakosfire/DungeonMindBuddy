@@ -1,3 +1,4 @@
+import { WorldDirectory } from "./WorldDirectory";
 import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
@@ -9,6 +10,7 @@ const reviewedVerb = {later_title:"later known as", member_of:"member of"} as co
 interface Props {
   scope?:string;
   storyOpen?:boolean;
+  directoryOpen?:boolean;
   closeStory?():void;
   graph: NativeGraph;
   read: NonNullable<NativeGraphDemoApi["readPaths"]>;
@@ -16,17 +18,24 @@ interface Props {
   inspect(id: string): void;
 }
 
-export function GraphPaths({ graph, read, initial, inspect, storyOpen, closeStory, scope }: Props) {
+export function GraphPaths({ graph, read, initial, inspect, directoryOpen, storyOpen, closeStory, scope }: Props) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" className="native-demo-button native-demo-button--quiet" aria-haspopup="dialog"
       onClick={() => setOpen(true)}>Explore connections</button>
-    {(open || storyOpen) && <Connections scope={scope} storyOpen={storyOpen} graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => {setOpen(false);closeStory?.();}} />}
+    {(open || storyOpen || directoryOpen) && <Connections directoryOpen={directoryOpen} scope={scope} storyOpen={storyOpen} graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => {setOpen(false);closeStory?.();}} />}
   </>;
 }
 
-function Connections({ graph, read, initial, inspect, dismiss, storyOpen, scope }: Props & {dismiss(): void}) {
+function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, storyOpen, scope }: Props & {dismiss(): void}) {
   const [story, setStory]=useState(Boolean(storyOpen));
+  const [directory,showDirectory]=useState(Boolean(directoryOpen));
+  const [focus,select]=useState(initial);
+  function follow(id:string|null,timeline:boolean){
+    select(id);
+    showDirectory(false);
+    setStory(timeline);
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const [reply, setReply] = useState<{graph: NativeGraph; paths: Paths | null}>();
   useEffect(() => {
@@ -40,20 +49,23 @@ function Connections({ graph, read, initial, inspect, dismiss, storyOpen, scope 
     return () => controller.abort();
   }, [graph, read]);
   return <dialog ref={dialog} className="buddy-paths" aria-label="World connections" onClose={dismiss}>
-    <header><h2>{story?"Chronology":"World connections"}</h2>
-      {reply?.paths?.narrative && <button onClick={()=>setStory(!story)}>{story?"Connections":"Chronology"}</button>}<button type="button" aria-label="Close" title="Close" onClick={() => dialog.current?.close()}>×</button></header>
+    <header><h2>{directory?"World directory":story?"Chronology":"World connections"}</h2>
+      {reply?.paths && !directory && <button onClick={()=>showDirectory(true)}>Directory</button>}
+      {(directory||story) && <button onClick={()=>follow(focus,false)}>Connections</button>}
+      {reply?.paths?.narrative && (directory||!story) && <button onClick={()=>follow(focus,true)}>Chronology</button>}
+      <button type="button" aria-label="Close" title="Close" onClick={() => dialog.current?.close()}>×</button></header>
     {reply?.graph !== graph ? <p role="status">Loading connections…</p> :
       !reply.paths ? <p role="alert">Connections unavailable. Close this view and refresh the graph.</p> :
-      story && reply.paths.narrative ? <Story scope={scope} graph={graph} paths={reply.paths} initial={initial} inspect={id => {dismiss(); inspect(id);}} /> :
-      <Browser graph={graph} paths={reply.paths} initial={initial} inspect={id => {dismiss(); inspect(id);}} />}
+      directory ? <WorldDirectory graph={graph} paths={reply.paths} follow={follow}/> :
+      story && reply.paths.narrative ? <Story scope={scope} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} /> :
+      <Browser select={select} graph={graph} paths={reply.paths} initial={focus} inspect={id => {dismiss(); inspect(id);}} />}
   </dialog>;
 }
 
-function Browser({graph, paths, initial, inspect}: Pick<Props,"graph"|"initial"|"inspect"> & {paths: Paths}) {
+function Browser({graph, paths, initial:focus, inspect, select}: Pick<Props,"graph"|"initial"|"inspect"> & {paths: Paths; select(id:string|null):void}) {
   const [query, search] = useState("");
   const [session, setSession] = useState("");
   const [kind, filter] = useState("");
-  const [focus, select] = useState(initial);
   const [limit, show] = useState(30);
   const {names, root, cards, matches} = useMemo(() => {
     const names = new Map(graph.nodes.map(n => [n.id,n.name]));

@@ -221,3 +221,26 @@ it("only suggests repeated alternating actor labels and excludes targets",async(
   fireEvent.click(screen.getByText("tries · 2"));
   expect(go).toHaveBeenCalledWith("2");
 });
+
+it("prioritizes exact directory labels and links grouped references to event appearances without fusing namesakes",async()=>{
+  const {WorldDirectory}=await import("./WorldDirectory");
+  const graph={nodes:["Guide","Arrives","Leaves","Ari","Ari","Ari","An Ari rumor","Tells"].map((name,i)=>({id:String(i),name}))} as NativeGraph;
+  const claims:Paths["claims"]=["3","4","5","6"].map((id,i)=>({
+    id:i===3?"7":String(i),kind:i?"event":"reference",category:null,predicate:"mentions",
+    modality:"reported",uncertainty:null,standing:"reported",session:i?1:null,roles:[[id,i?"actor":"about",0]]}));
+  claims[0].subject_facet=["3","character"];
+  const paths:Paths={claims,groups:[["3","4"]],related:[],narrative:{unplaced:0,sessions:[{
+    session:1,source:"s",campaign:"c",links:[],positions:{},segments:[{
+      id:"s",activity:"scene",activities:[],members:["1","2","7"],actions:[],highlights:[],reason:"group"}]
+  }]}};
+  const follow=vi.fn();
+  render(<WorldDirectory graph={graph} paths={paths} follow={follow}/>);
+  fireEvent.change(screen.getByLabelText("Search directory"),{target:{value:"ari"}});
+  expect(screen.getAllByRole("article")).toHaveLength(3);
+  expect(screen.getAllByRole("article")[1]).toHaveTextContent("Leaves");
+  fireEvent.change(screen.getByLabelText("Directory type"),{target:{value:"character"}});
+  fireEvent.click(screen.getByText("Sessions (1)"));
+  expect(follow).toHaveBeenCalledWith("4",true);
+  fireEvent.click(screen.getByText("Connections (2)"));
+  expect(follow).toHaveBeenCalledWith("3",false);
+});

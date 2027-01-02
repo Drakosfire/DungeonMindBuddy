@@ -25,3 +25,14 @@
   .buddy-paths-tools select {min-width:0;flex:1 1 100px}
   .buddy-paths-tools select:first-of-type {flex-grow:2}
 }
+.buddy-paths .world-directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.buddy-paths .world-directory article{background:#1f2628;border:1px solid #40494a;border-radius:10px;padding:14px;gap:6px;grid-template-rows:auto auto auto auto 1fr auto;min-width:0}
+.world-directory small{color:#efc776}
+.world-directory strong{font-size:1.08rem}
+.world-directory span{color:#9cdacd}
+.world-directory p{font-size:.87rem;color:#d5c9b0}
+.world-directory footer{margin-top:6px}
+.buddy-paths header h2{flex:1}
+@media(max-width:560px){.buddy-paths header h2{flex-basis:100%}.buddy-paths header button{font-size:.85rem}}
+
+.world-directory .directory-example{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;align-self:start;color:#f1eadb}
