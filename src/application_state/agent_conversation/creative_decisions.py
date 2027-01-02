@@ -65,27 +65,41 @@ class Adoption(_Record):
     choice: Choice
 
 
+class Exclusion(_Record):
+    """An explicit instruction for this scene, without a replacement idea."""
+
+    scene: Text
+    avoid: Text
+
+    @model_validator(mode="after")
+    def valid_text(self):
+        if "\x00" in self.scene or "\x00" in self.avoid:
+            raise ValueError("Unsupported character in scene exclusion")
+        return self
+
+
 class Revision(_Record):
     """A correction replaces the full state. Withdrawal carries no choice."""
 
-    operation: Literal["correct", "withdraw"]
-    replacement: Choice | None
+    operation: Literal["correct", "exclude", "withdraw"]
+    replacement: Choice | Exclusion | None
 
     @model_validator(mode="after")
     def complete(self):
-        if (self.operation == "correct") != (self.replacement is not None):
-            raise ValueError("Only a correction carries replacement content")
+        expected = {"correct": Choice, "exclude": Exclusion, "withdraw": type(None)}
+        if type(self.replacement) is not expected[self.operation]:
+            raise ValueError("Creative revision does not match the requested change")
         return self
 
 
 class Decision(_Record):
     version: Literal["creative_decision_v1"] = "creative_decision_v1"
     sources: tuple[Source, ...] = Field(min_length=2)
-    choice: Choice | None
+    choice: Choice | Exclusion | None
 
     @model_validator(mode="after")
     def lineage(self):
-        if len(self.sources) == 2 and self.choice is None:
+        if len(self.sources) == 2 and not isinstance(self.choice, Choice):
             raise ValueError("An adoption needs a choice")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):
@@ -171,4 +185,6 @@ def writer_reference(
         or current.sources != authorized_sources
     ):
         return None
+    if isinstance(current.choice, Exclusion):
+        return {"kind": "gm_scene_exclusion", **current.choice.model_dump(mode="json")}
     return {"kind": "gm_creative_choice", **current.choice.model_dump(mode="json")}

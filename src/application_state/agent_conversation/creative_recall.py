@@ -73,8 +73,13 @@ def select(conn, turn, *, scope: Scope | None = None):
               AND t.conversation_id<>dest.conversation_id AND NOT r.superseded
               AND t.status='completed' AND r.payload->'choice' <> 'null'::jsonb
         )
-        SELECT adoption_id,payload,scope_sha256,score FROM matches
-        WHERE score>=2 ORDER BY score DESC
+        SELECT adoption_id,payload,scope_sha256,score FROM matches CROSS JOIN terms
+        WHERE score>=2 AND (
+            NOT (payload->'choice' ? 'scene') OR cardinality(ARRAY(
+                SELECT unnest(terms.question) INTERSECT
+                SELECT unnest(tsvector_to_array(to_tsvector('english', payload->'choice'->>'scene')))
+            )) >= 2
+        ) ORDER BY score DESC
     """,
         (turn.user_text, turn.world_id, turn.turn_id, turn.conversation_id),
     ).fetchall()

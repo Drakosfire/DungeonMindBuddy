@@ -86,7 +86,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
-                                  "optional_reclaim", "optional_revoked"])
+                                  "optional_reclaim", "optional_revoked", "exclude", "other_scene"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -200,7 +200,11 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
-                assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
+                if case == "exclude":
+                    assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
+                    assert "humming lantern" not in str(payload)
+                else:
+                    assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
                 assert ("creative_reference" in payload["instructions"]) == bool(expected)
                 assert [tool["name"] for tool in payload["tools"]] == (["read_source"] if optional else [])
                 if expected:
@@ -239,6 +243,11 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 WHERE NOT superseded AND payload->'choice' <> 'null'::jsonb""").fetchone() == (2,)
         return
     send("Make it hum instead.", "It hums.", change=("correct", revised))
+    exclusion = dict(scene="harbor festival", avoid="lanterns")
+    if case in ("exclude", "other_scene"):
+        send("Drop that. No lanterns for this scene.", "Agreed.", change=("exclude", exclusion), reference=1)
+        if case == "other_scene":
+            question = "Give me decorations for the harbor market."
     if case.startswith("withdraw"):
         ref = {"withdraw": 0, "withdraw_adoption": 1, "withdraw_correction": 2}[case]
         send("Drop the idea.", "Done.", change=("withdraw", None), reference=ref)
@@ -251,4 +260,5 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         question = "At the harbor festival, what did Névé hide?"
     if case == "unrelated":
         question = "Create a desert encounter."
-    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None)
+    expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
+    send(question, "A crowd gathers.", fresh=True, expected=exclusion if case == "exclude" else expected)
