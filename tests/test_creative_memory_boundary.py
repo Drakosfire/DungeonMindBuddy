@@ -89,7 +89,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
                                   "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
                                   "build_lore", "build_unrelated", "build_recap", "build_public",
-                                  "build_reclaim", "build_revoked"])
+                                  "build_reclaim", "build_revoked", "derived_valid", "derived_correct", "derived_forget", "derived_delete", "derived_later"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -136,6 +136,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             if change:
                 operation, choice = change
                 response["creative_decision"] = dict(operation=operation, offer_exchange=reference, choice=choice)
+            elif "creative_decision" in body["text"]["format"]["schema"]["properties"]:
+                response["creative_decision"] = None
             return response
 
         def inspect(service, world, capture_pointer, post, wire, decisions, **_):
@@ -286,6 +288,57 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 WHERE NOT superseded AND payload->'choice' <> 'null'::jsonb""").fetchone() == (2,)
         return
     send("Make it hum instead.", "It hums.", change=("correct", revised))
+    if case.startswith("derived_"):
+        import psycopg
+        from application_state.agent_conversation.creative_library import entries
+        from application_state.agent_conversation.creative_management import Edit, apply
+        from application_state.agent_conversation.creative_capture import authorized_pair
+        from application_state.agent_conversation.creative_decisions import Decision, Choice
+        from application_state.agent_conversation.native_statement_input import digest
+
+        derived = dict(adopted="lantern parade at the footbridge", rejected=[], unresolved=[])
+        send("At the harbor festival, suggest a footbridge parade.", "March with the humming lantern.",
+             fresh=True, expected=revised)
+        if case == "derived_later":
+            send("What about the procession?", "Take the humming lantern over the footbridge.")
+        send("Keep the lantern parade.", "Agreed.", change=("adopt", derived),
+             reference=1 if case == "derived_later" else 0)
+        with psycopg.connect(application_state_dsn) as conn:
+            raw, = conn.execute("SELECT payload::text FROM agent.creative_revision WHERE NOT superseded AND "
+                                "payload->'choice'->>'adopted'='humming lantern'").fetchone()
+            parent = Decision.model_validate_json(raw)
+            scope = parent.sources[0].scope
+            def authorize(owner, row):
+                return authorized_pair(conn, owner, row)
+
+            assert len(entries(conn, scope, authorize)) == 2
+            if case in ("derived_correct", "derived_forget", "derived_later"):
+                forget = case != "derived_correct"
+                apply(conn, scope, parent.sources[1].turn, authorize,
+                      Edit(expected=digest(parent), operation="forget" if forget else "correct",
+                           replacement=None if forget else Choice(adopted="mirror", rejected=(), unresolved=())))
+                assert len(entries(conn, scope, authorize)) == (0 if forget else 1)
+        if case == "derived_delete":
+            case = "delete"
+        third = send("Complicate the footbridge parade.", "A crowd gathers.", fresh=True,
+                     expected=derived if case == "derived_valid" else None)
+        if case == "derived_valid":
+            from types import SimpleNamespace
+            from fastapi import FastAPI
+            from apps.live_control_server.routes import conversation_library as api
+
+            app = FastAPI()
+            app.include_router(api.router)
+            user = SimpleNamespace(subject="test", role="gm", auth_method="local_operator")
+            with psycopg.connect(application_state_dsn) as conn:
+                latest, = [e.model_dump(mode="json") for e in entries(conn, scope, authorize)
+                           if e.adoption_id != parent.sources[1].turn]
+                turn_id, = conn.execute("SELECT turn_id FROM agent.turn WHERE conversation_id=%s", (third,)).fetchone()
+            url = f"/api/live/agent/worlds/managed/conversations/creative-decisions/{parent.sources[1].turn}"
+            with monkeypatch.context() as patch:
+                _private_trace_reads(app, patch, api, user, turn_id, url, latest, case,
+                                     revoke_revision=digest(parent))
+        return
     exclusion = dict(scene="harbor festival", avoid="lanterns")
     if case in ("exclude", "other_scene"):
         send("Drop that. No lanterns for this scene.", "Agreed.", change=("exclude", exclusion), reference=1)
@@ -382,7 +435,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
 
 
-def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
+def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case, *, revoke_revision=None):
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
 
@@ -408,14 +461,14 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
 
         results = reads()
         assert [r.status_code for r in results] == [200] * 4
-        assert all("silver mirror" in r.text for r in results[1:])
+        assert all(latest["choice"]["adopted"] in r.text for r in results[1:])
         [recall] = attempt["exchange"]["creative_recalls"]
         assert recall["provider_attempt_id"] == provider
         assert recall["origins"] == latest["origins"]
         assert recall["decision_sha256"] == latest["revision_sha256"]
         assert recall["selection"] == "unique_brief_overlap_v1"
         assert results[1].json()["trace"]["exchange"]["creative_recalls"] == [recall]
-        assert "silver mirror" not in str(recall)
+        assert latest["choice"]["adopted"] not in str(recall)
         user.subject = "other"
         assert [r.status_code for r in reads()] == [404] * 4
         user.subject = "test"
@@ -434,6 +487,6 @@ def _private_trace_reads(app, patch, api, user, turn_id, url, latest, case):
             assert restored["revision_sha256"] != latest["revision_sha256"]
             assert [r.status_code for r in reads()] == [404] * 4
             return
-        forgotten = reader.post(url, json=dict(operation="forget", expected=latest["revision_sha256"]))
+        forgotten = reader.post(url, json=dict(operation="forget", expected=revoke_revision or latest["revision_sha256"]))
         assert forgotten.status_code == 200
         assert [r.status_code for r in reads()] == [404] * 4
