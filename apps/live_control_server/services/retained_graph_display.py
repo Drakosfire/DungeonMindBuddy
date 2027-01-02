@@ -8,8 +8,9 @@ import re
 import psycopg
 from dungeonmind.domain.canonical import canonical_sha256
 
-from application_state.engine import connect
+from application_state.config import load_runtime_dsn
 from application_state.errors import ApplicationStateUnavailableError
+from application_state.storage_observation import connect_with_observation
 from application_state.world_catalog.service import world_read_statement
 
 from apps.live_control_server.config import repo_root
@@ -73,7 +74,7 @@ def save(
         return
     key, slot = identity
     try:
-        with connect() as conn:
+        with connect_with_observation(load_runtime_dsn(), connect_timeout=2) as conn:
             conn.execute("SET LOCAL lock_timeout = '150ms'")
             conn.execute("SET LOCAL statement_timeout = '1s'")
             conn.execute("""

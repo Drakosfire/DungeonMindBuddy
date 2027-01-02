@@ -183,19 +183,20 @@ class _ConditionalGraph:
             and self.validator == "1" and self.previous_projection is None
         )
 
-    def offer_persisted_projection(self, base):
+    def offer_persisted_projection(self, base) -> bool:
         if not self.can_restore_projection or base is None:
-            return
+            return False
         token = display.finish(base, self.admitted_support)
         if token is None:
-            return
+            return False
         stored = retained_graph_display.load(self.scope, self.world, self.owner, token)
         if stored is None:
-            return
+            return False
         self.previous_projection = _RetainedProjection(
             -1, stored.validator, stored.revalidation, stored.body, None, None,
         )
         self.offer_retained_projection()
+        return True
 
     def persist_projection(self, digest, revalidation, body) -> BackgroundTask | None:
         if (

@@ -2766,10 +2766,13 @@ def test_later_graph_read_retains_its_projection_in_either_completion_order(monk
         assert retained[later.scope].body == b"new"
 
 
-@pytest.mark.parametrize("withdraw_during_revalidation", [False, True])
-@pytest.mark.parametrize("current_display", [False, True])
+@pytest.mark.parametrize(
+    ("current_display", "withdraw_during_revalidation", "withdraw_during_persisted_lookup"),
+    [(False, False, False), (False, True, False), (True, False, False), (True, True, False), (True, False, True)],
+)
 def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
-    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation, current_display,
+    explorer, monkeypatch, native_core_dsn, application_state_dsn, withdraw_during_revalidation,
+    current_display, withdraw_during_persisted_lookup,
 ):
     from collections import OrderedDict
     from dataclasses import asdict
@@ -3038,7 +3041,8 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
             assert "verified_head_revalidation" in restored.headers["server-timing"]
         assert open_tab().content == advanced.content
         exports.assert_not_called()
-        publish_unrelated_source("same-world-before-withdrawal", selected_space=space)
+        if not withdraw_during_persisted_lookup:
+            publish_unrelated_source("same-world-before-withdrawal", selected_space=space)
 
     def withdraw():
         repo.withdraw_native_source(
@@ -3061,6 +3065,18 @@ def test_fresh_hosted_browser_reuses_only_the_current_owner_projection(
     with monkeypatch.context() as race:
         if withdraw_during_revalidation:
             race.setattr(GraphProvenanceProof, "matches", withdraw_after_matching)
+        elif withdraw_during_persisted_lookup:
+            race.setattr(_ConditionalGraph, "_retained_projections", OrderedDict())
+            load = retained_graph_display.load
+
+            def withdraw_after_lookup(*args):
+                stored = load(*args)
+                assert stored is not None and stored.body == advanced.content
+                race.setattr(retained_graph_display, "load", load)
+                withdraw()
+                return stored
+
+            race.setattr(retained_graph_display, "load", withdraw_after_lookup)
         else:
             withdraw()
         if current_display:
