@@ -2711,3 +2711,22 @@ it.each([false, true])("protects Creative Direction requests (hosted=%s)", async
     if (init?.method === "POST") expect(headers.get("X-DMB-Graph-CSRF")).toBe(hosted ? null : "direction-csrf");
   }
 });
+
+it.each([false, true])("protects trace export on the exact GET route (hosted %s)", async hosted => {
+  const api = await setup();
+  if (hosted) hostedOrigin();
+  api.setNativeGraphAccessToken("synthetic-local-token");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const path = "/api/live/agent/worlds/elderwyld/conversation/turns/" + id + "/context-trace/" + id + "/export";
+  await api.authenticatedApiFetch(path, {cache: "no-store"});
+  const init = fetch.mock.calls[0][1];
+  expect(init).toMatchObject({credentials: "same-origin", redirect: "error", cache: "no-store"});
+  expect(new Headers(init?.headers).get("Authorization")).toBe(hosted ? null : "Bearer synthetic-local-token");
+  for (const wrong of [path + "?extra=1", path + "/child", path.replace("/export", "/%65xport")]) {
+    await expect(api.authenticatedApiFetch(wrong)).rejects.toThrow(/exact GET/);
+  }
+  await expect(api.authenticatedApiFetch(path, {method: "POST"})).rejects.toThrow(/exact GET/);
+  await expect(api.authenticatedApiFetch(path, {body: "{}"})).rejects.toThrow(/exact GET/);
+  expect(fetch).toHaveBeenCalledOnce();
+});
