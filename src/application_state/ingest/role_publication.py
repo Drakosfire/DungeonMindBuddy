@@ -116,8 +116,18 @@ def current_graph(conn, *, world, native_world, version, additions=()):
 
 def graph_at_binding(cur, binding, *, additions=()):
     """Join current receipts and decisions in the caller's checked snapshot."""
-    world, native_world, version = binding
-    pins, owners, batches, recaps = _snapshot(cur, world, native_world, version, include_recaps=True)
+    snapshot = _snapshot(cur, *binding, include_recaps=True)
+    return _project_snapshot(
+        binding[0],
+        snapshot,
+        lambda current, role_endpoints: replay_at_binding(
+            cur, binding, current=current, endpoints=role_endpoints, additions=additions,
+        ),
+    )
+
+
+def _project_snapshot(world, snapshot, replay):
+    pins, owners, batches, recaps = snapshot
     edges = tuple(
         e
         for doc, campaign, manifest, receipts in batches or []
@@ -132,10 +142,7 @@ def graph_at_binding(cur, binding, *, additions=()):
         )
     )
     role_endpoints = RoleEndpoints(edges)
-    assignments = replay_at_binding(
-        cur, binding, current=reviewable(edges), endpoints=role_endpoints, additions=additions,
-    )
-    return project(role_endpoints, assignments, recaps=recaps)
+    return project(role_endpoints, replay(reviewable(edges), role_endpoints), recaps=recaps)
 
 
 def evidence_gaps(conn, *, world, native_world, version):

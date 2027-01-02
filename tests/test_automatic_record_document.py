@@ -1227,6 +1227,7 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert len(calls) == 1
         return
     if mode == "review_journal":
+        from application_state.ingest import role_read_cache
         from application_state.ingest.relation_reviews import current_snapshot
         from apps.live_control_server.services.native_graph_paths import _roles
         from graph_memory.extraction.corpus_reader.relations import Proof, Review
@@ -1240,7 +1241,9 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         assert roles == cited and relations.by_claim[fin.claim] == (review,)
         selected = {"managed_world_id": space, "native_world_id": binding.native_world_id,
                     "binding_version": binding.binding_version}
-        assert _roles(selected)[:2] == (roles, relations)
+        cached_graph, checked_relations, _ = _roles(selected)
+        assert (cached_graph, checked_relations) == (roles, relations)
+        assert _roles(selected)[0] is cached_graph
         assert snapshot() == snapshot(reviews=[review]) == (roles, relations)
         withdrawal = [("proof", "correction")]
         with pytest.raises(ValueError, match="Unsupported"):
@@ -1251,16 +1254,29 @@ def test_reserved_corpus_worker(application_state_dsn, native_core_dsn, tmp_path
         prior = snapshot(withdrawals=withdrawal)
         assert prior == snapshot() == snapshot(reviews=[review])
         assert prior[1].held == {"proof": "withdrawn"}
-        assert _roles(selected)[:2] == prior
+        same_graph, checked_relations, _ = _roles(selected)
+        assert same_graph is cached_graph and checked_relations == prior[1]
         assert not prior[1].by_claim
         second = changed(review, identifier="new")
         assert snapshot(reviews=[second])[1].by_claim[fin.claim] == (second,)
+        withdrawn_roles = graph(Decision("withdraw-ghost", mention, None, "review", ("ghost",)))
+        refreshed_graph = _roles(selected)[0]
+        assert refreshed_graph is not cached_graph and refreshed_graph == withdrawn_roles
+        assert not refreshed_graph.mentioned_by
+        assert _roles(selected)[0] is refreshed_graph
+        with monkeypatch.context() as patch:
+            patch.setattr(role_read_cache, "_MAX_INPUT_BYTES", 0)
+            bypass = _roles(selected)[0]
+            assert bypass == refreshed_graph and bypass is not refreshed_graph
         earlier_doc = str(page.document_id)
         before = pages.snapshot_page(earlier_doc, world_id=space)
         pages.commit_page(earlier_doc, "Retraction.\n", world_id=space,
             expected_revision=before.page.object_revision,
             expected_working_copy_revision=before.working_copy_revision)
-        assert snapshot()[1].held["new"] == "missing or stale evidence"
+        retracted_graph, checked_relations = snapshot()
+        assert checked_relations.held["new"] == "missing or stale evidence"
+        assert _roles(selected)[:2] == (retracted_graph, checked_relations)
+        assert not retracted_graph.roles
         return
     if mode == "visibility":
         earlier_doc = str(page.document_id)
