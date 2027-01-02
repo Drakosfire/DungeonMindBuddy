@@ -19,6 +19,8 @@ export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThrea
   const result = generated?.revision === sourceRevision ? generated : undefined;
   const savingScene = sourceRevision === null;
   const [cues, setCues] = useState<IdeaCue[]>();
+  const [cueError, setCueError] = useState("");
+  const [cueAttempt, setCueAttempt] = useState(0);
   const [tracked, setTracked] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -31,13 +33,14 @@ export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThrea
     if (!scene) return;
     const controller = new AbortController();
     cueRead.current = controller;
+    setCueError("");
     void listIdeaCues(scene, controller.signal).then(items => {
       if (!controller.signal.aborted) setCues(items);
     }).catch(cause => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load idea cues.");
+      if (!controller.signal.aborted) setCueError(cause instanceof Error ? cause.message : "Could not load idea cues.");
     });
     return () => controller.abort();
-  }, [scene]);
+  }, [scene, cueAttempt]);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -86,9 +89,11 @@ export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThrea
     }, true);
   }
 
-  if (scene && !cues && !error) return <p role="status">Loading idea cues…</p>;
   return <section className="loose-end-opportunities" aria-label={scene ? "Scene opportunities" : "Adventure opportunities"}>
     <h4>{scene ? "Scene opportunities" : "Adventure opportunities"}</h4>
+    {scene && !cues && !cueError && <p role="status">Loading idea cues…</p>}
+    {cueError && <p role="alert">{cueError} <button type="button" disabled={!!busy || savingScene}
+      onClick={() => setCueAttempt(attempt => attempt + 1)}>Retry idea cues</button></p>}
     {!!cues?.length && <ul aria-label="Pinned ideas">
       {cues.map(cue => <li key={cue.cue_id}>
         <strong>{cue.title}</strong>
@@ -100,6 +105,7 @@ export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThrea
             const items = await unpinIdeaCue(scene, cue.cue_id, signal);
             if (!signal.aborted) {
               setCues(items);
+              setCueError("");
               setNotice("Idea unpinned.");
             }
           });
@@ -145,6 +151,7 @@ export function OpportunitiesPanel({ worldId, scene, sourceRevision, onOpenThrea
                   const items = await pinIdeaCue(scene, {cue_id: id, title: idea.title, cue: idea.idea}, signal);
                   if (!signal.aborted) {
                     setCues(items);
+                    setCueError("");
                     setNotice("Idea pinned to this card.");
                   }
                 });
