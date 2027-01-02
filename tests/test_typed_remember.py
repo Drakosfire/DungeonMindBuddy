@@ -219,3 +219,22 @@ def test_history_is_a_restricted_read_and_old_wire_cannot_offer_it():
     for change in [dict(action="read_saved_work_and_source"), dict(document_title="current"), dict(recap_memory=None)]:
         with pytest.raises(ValueError):
             flash.resolve(json.dumps(dict(selection=historical | change)), flash.menu(req))
+
+
+def test_recap_guidance_is_local_to_the_historical_read_and_replays():
+    req = request("find", "list", "read_source")
+    req.state["user_utterance"] = "What was known in north through session 4?"
+    current = json.loads(flash.body(req))
+    ordinary = json.loads(flash.body(req, historical=False))
+    branch = current["response_format"]["json_schema"]["schema"]["properties"]["selection"]["anyOf"].pop()
+    assert current == ordinary
+    assert "Before excludes" in branch["properties"]["recap_memory"]["description"]
+    selection = dict(action="read_source", subject="captain", question="Who?", document_title="",
+                     recap_memory=dict(campaign_id="north", session=4, boundary="through"))
+    result = flash.decode(stream(selection))
+    previous = flash._body(req, historical=True, shared_guidance=True)
+    assert b"north-c2" in previous and b"north-c2" not in flash.body(req)
+    for wire in (previous, flash.body(req)):
+        result.validate_menu(req, captured=wire)
+        with pytest.raises(ValueError, match="Changed Flash request"):
+            result.validate_menu(req, captured=wire.replace(b"Before excludes", b"Before includes"))

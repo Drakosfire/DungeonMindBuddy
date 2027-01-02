@@ -112,11 +112,10 @@ def verify_action_v1(parent, link: DomainLinkV1, *, domain_request: bytes, domai
     if bind_domain_v1(prior, domain_request, domain_response) != link:
         raise ValueError("Action does not follow the retained Domain result")
     if flash:
-        from .hybrid_action import eligible, body
+        from .hybrid_action import eligible, verify_body
         if not eligible(parent, link):
             raise ValueError("Changed Flash action")
-        if action_request not in (body(expected), body(expected, historical=False)):
-            raise ValueError("Changed Flash action request")
+        verify_body(expected, action_request)
         return
     validate_choice_wire(expected, action_request, descriptions=True, ordered_state=True)
     questions = strict_json(action_request)["questions"]
