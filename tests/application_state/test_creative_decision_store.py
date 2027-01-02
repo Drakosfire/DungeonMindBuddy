@@ -51,23 +51,28 @@ def send(dsn, service, chat, question, reply):
             expected_pointer_revision=service.get_world_pointer(WORLD).revision,
         ),
     )
-    turn = service.accept_turn(
-        TurnSubmission(
-            world_id=WORLD,
-            conversation_id=chat,
-            idempotency_key=world_turn_key(WORLD, client),
-            expected_conversation_revision=admission.conversation.revision,
-            user_text=question,
-            provenance=_provenance(),
-            submitted_intent_v1=_submitted_intent(WORLD, question),
-        )
+    submission = TurnSubmission(
+        world_id=WORLD,
+        conversation_id=chat,
+        idempotency_key=world_turn_key(WORLD, client),
+        expected_conversation_revision=admission.conversation.revision,
+        user_text=question,
+        provenance=_provenance(),
+        submitted_intent_v1=_submitted_intent(WORLD, question),
     )
+    with pytest.raises(ValueError, match="Wrong GM"):
+        service._accept_turn(
+            submission,
+            creative_origin=(admission, GM.model_copy(update={"actor": "b" * 64})),
+        )
+    turn = service._accept_turn(submission, creative_origin=(admission, GM))
+    assert service._accept_turn(submission, creative_origin=(admission, GM)) == turn
     with psycopg.connect(dsn) as conn:
-        with pytest.raises(ValueError):
-            store.pin_origin(
-                conn, admission, GM.model_copy(update={"actor": "b" * 64}), turn.turn_id
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
+            conn.execute(
+                "UPDATE agent.creative_origin SET world_id='other' WHERE turn_id=%s",
+                (turn.turn_id,),
             )
-        store.pin_origin(conn, admission, GM, turn.turn_id)
     running = service.begin_turn(
         WORLD, chat, turn.turn_id, expected_revision=turn.revision
     )
@@ -94,7 +99,14 @@ def test_cold_decision(application_state_dsn, withdraw):
     choice = Choice(adopted="lantern", rejected=("kite",), unresolved=("maker",))
     original = adopt((offer,), gm, Adoption(offer_exchange=0, choice=choice))
     with psycopg.connect(dsn) as conn:
+        from application_state.world_catalog.purge_content import _STAMP
+
+        def stamp():
+            return sorted(conn.execute(_STAMP, {"world": WORLD}).fetchall())
+
+        before = stamp()
         store.save(conn, GM, original, allow)
+        assert before != stamp()
     other = new(service)
     correction = send(
         dsn, service, other, "Forget it" if withdraw else "Make it silver", "Understood"
@@ -158,4 +170,36 @@ def test_cold_decision(application_state_dsn, withdraw):
     )
     with psycopg.connect(dsn) as conn:
         assert not conn.execute("SELECT 1 FROM agent.creative_revision").fetchall()
+        assert not conn.execute("SELECT 1 FROM agent.creative_origin").fetchall()
+
+
+def test_no_backfill_of_an_unpinned_accepted_turn(application_state_dsn):
+    service = AgentConversationService()
+    chat = new(service)
+    client = str(uuid4())
+    turn = service.accept_turn(
+        TurnSubmission(
+            world_id=WORLD,
+            conversation_id=chat,
+            idempotency_key=world_turn_key(WORLD, client),
+            expected_conversation_revision=service.get_conversation(
+                WORLD, chat
+            ).revision,
+            user_text="Older question",
+            provenance=_provenance(),
+            submitted_intent_v1=_submitted_intent(WORLD, "Older question"),
+        )
+    )
+    later = service.admit_conversation(
+        WORLD,
+        GM.actor,
+        client,
+        ConversationBaseline(
+            expected_active_conversation_id=chat,
+            expected_pointer_revision=service.get_world_pointer(WORLD).revision,
+        ),
+    )
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(ValueError, match="original Send"):
+            store._pin_origin(conn, later, GM, turn.turn_id)
         assert not conn.execute("SELECT 1 FROM agent.creative_origin").fetchall()

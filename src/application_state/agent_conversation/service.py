@@ -118,6 +118,7 @@ from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import transaction_with_commit_hints, unit_of_work
 
 if TYPE_CHECKING:
+    from .creative_decisions import Scope
     from application_state.build_proposal.types import BuildWriteCapability
     from .rules_authority_types import RulesScopeV1
     from .rules_authority_events import (
@@ -1661,6 +1662,7 @@ class AgentConversationService:
         self, submission: TurnSubmission, *,
         build_retry_capability: BuildWriteCapability | None = None,
         fresh_world_lease_seconds: int | None = None,
+        creative_origin: tuple[ConversationAdmission, Scope] | None = None,
     ) -> TurnReadModel | FreshWorldTurnClaim:
         if self.continuation is not None:
             raise ApplicationStateConflictError("Continuation cannot create a turn")
@@ -1867,6 +1869,9 @@ class AgentConversationService:
                 now=now,
                 reuse_native_submission=self._authorize_new_turn is None,
             )
+            if creative_origin is not None:
+                from .creative_store import _pin_origin
+                _pin_origin(conn, *creative_origin, admitted.turn_id)
             from .work_plan import retain_bound_intent
             retain_bound_intent(conn, admitted, submitted_intent_v2)
             retain_edge(conn, admitted, retry_parent)

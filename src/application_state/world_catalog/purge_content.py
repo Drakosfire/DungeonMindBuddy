@@ -19,7 +19,7 @@ _DIRECT = {
         automatic_retry_grant build_image_move_review
         build_proposal build_proposal_review command_receipt command_resolution
         composer_draft conversation conversation_draft_revision
-        conversation_name import_receipt turn
+        conversation_name creative_origin creative_revision import_receipt turn
         turn_retry work_plan world_state""",
     "combat": """encounter mechanics_adoption run_scene_cancellation run_scene_encounter
         scene_template scene_template_cancellation""",

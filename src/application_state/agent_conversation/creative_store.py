@@ -20,7 +20,7 @@ from .types import world_turn_key
 Authorize = Callable[[Scope, object], dict | None]
 
 
-def pin_origin(conn, admission: ConversationAdmission, scope: Scope, turn_id: UUID):
+def _pin_origin(conn, admission: ConversationAdmission, scope: Scope, turn_id: UUID):
     """Only a new, still accepted Send may acquire its original GM binding."""
     scope = Scope.model_validate(scope)
     if not isinstance(admission, ConversationAdmission) or (
@@ -30,9 +30,9 @@ def pin_origin(conn, admission: ConversationAdmission, scope: Scope, turn_id: UU
         raise ValueError("Wrong GM admission")
     result = conn.execute(
         """
-        INSERT INTO agent.creative_origin (turn_id,world_id,scope_sha256)
-        SELECT turn_id, world_id, %s FROM agent.turn WHERE turn_id=%s AND world_id=%s
-          AND conversation_id=%s AND idempotency_key=%s AND status='accepted'
+        INSERT INTO agent.creative_origin (turn_id,world_id,conversation_id,scope_sha256)
+        SELECT turn_id, world_id, conversation_id, %s FROM agent.turn WHERE turn_id=%s AND world_id=%s
+          AND conversation_id=%s AND idempotency_key=%s AND status='accepted' AND xmin=pg_current_xact_id()::xid
         ON CONFLICT DO NOTHING
     """,
         (
@@ -51,7 +51,7 @@ def source(conn, scope: Scope, turn_id: UUID, authorize: Authorize) -> Source | 
     scope = Scope.model_validate(scope)
     if not conn.execute(
         """
-        SELECT 1 FROM agent.creative_origin o JOIN agent.turn t USING (turn_id,world_id)
+        SELECT 1 FROM agent.creative_origin o JOIN agent.turn t USING (turn_id,world_id,conversation_id)
         JOIN agent.conversation c USING (conversation_id,world_id)
         WHERE o.turn_id=%s AND o.world_id=%s AND o.scope_sha256=%s
         AND t.status='completed' AND c.status IN ('active','archived')

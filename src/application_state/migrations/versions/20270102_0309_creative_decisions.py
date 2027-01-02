@@ -10,16 +10,25 @@ branch_labels = depends_on = None
 def upgrade():
     op.execute("""
         CREATE TABLE agent.creative_origin (
-            turn_id uuid PRIMARY KEY REFERENCES agent.turn ON DELETE CASCADE,
+            turn_id uuid PRIMARY KEY,
+            conversation_id uuid NOT NULL,
+            UNIQUE (turn_id,world_id),
+            FOREIGN KEY (turn_id,world_id,conversation_id)
+                REFERENCES agent.turn (turn_id,world_id,conversation_id) ON DELETE CASCADE,
             world_id text NOT NULL,
             scope_sha256 text NOT NULL CHECK (scope_sha256 ~ '^[0-9a-f]{64}$')
         );
         CREATE TABLE agent.creative_revision (
-            turn_id uuid PRIMARY KEY REFERENCES agent.creative_origin ON DELETE CASCADE,
+            turn_id uuid PRIMARY KEY,
+            FOREIGN KEY (turn_id,world_id) REFERENCES agent.creative_origin (turn_id,world_id) ON DELETE CASCADE,
             world_id text NOT NULL,
-            offer_id uuid NOT NULL REFERENCES agent.creative_origin ON DELETE CASCADE,
-            adoption_id uuid NOT NULL REFERENCES agent.creative_origin ON DELETE CASCADE,
-            previous_id uuid UNIQUE REFERENCES agent.creative_revision ON DELETE CASCADE,
+            offer_id uuid NOT NULL,
+            FOREIGN KEY (offer_id,world_id) REFERENCES agent.creative_origin (turn_id,world_id) ON DELETE CASCADE,
+            adoption_id uuid NOT NULL,
+            FOREIGN KEY (adoption_id,world_id) REFERENCES agent.creative_origin (turn_id,world_id) ON DELETE CASCADE,
+            previous_id uuid UNIQUE,
+            FOREIGN KEY (previous_id,world_id) REFERENCES agent.creative_revision (turn_id,world_id) ON DELETE CASCADE,
+            UNIQUE (turn_id,world_id),
             superseded boolean NOT NULL DEFAULT false,
             payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
             recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
