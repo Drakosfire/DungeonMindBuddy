@@ -6,7 +6,7 @@ from hashlib import sha256
 import json
 import re
 
-from .narrative import Beat, construct, passage_series, words
+from .narrative import Beat, consequence, construct, passage_series, words
 
 
 def _development(b):
@@ -28,6 +28,34 @@ def _development(b):
         r"exhaustion|severed|learned|discovered|revealed|approved|promised|"
         r"swore|betrayed|joined forces|threatens?|collapses?",
         b.verb + " " + str(b.record.get("text", "")).casefold(),
+    ):
+        return {"development": "wording"}
+    # Keep existing highlights in their original category. A reported result
+    # can be a failed attempt, and an observed change need not be permanent.
+    if consequence(b):
+        return {}
+    if words(r"result|outcome|consequence|aftermath|side effect", b.record["modality"]):
+        return {"development": "modality"}
+    text = str(b.record.get("text", ""))
+    if (
+        any(
+            words(
+                r"transforms? into|turns? into|turned into|"
+                r"(?:becomes?|became|feels?|felt) (?:charmed|cursed|frightened|sick|"
+                r"paralyzed|poisoned|blinded|stunned|restrained|petrified|invisible)|"
+                r"(?:begins?|starts?) (?:absorbing|dissolving|disintegrating|collapsing|burning)",
+                field,
+            )
+            for field in (b.verb, text)
+        )
+        or words(
+            r"(?:is|are|was|were) (?:transported|evacuated|rescued|relocated)|"
+            r"(?:everyone|all|group|party) (?:clears? (?:the |a )?(?:gap|obstacle|barrier)|"
+            r"crosses|makes? it across|passes? through|pass without (?:trouble|incident|difficulty)|"
+            r"takes? (?:a |the )?(?:side path|detour|alternate route|different route))",
+            text,
+        )
+        or words(r"sneaks? past|slips? past|gets? past", b.verb)
     ):
         return {"development": "wording"}
     return {}
