@@ -105,6 +105,7 @@ export function validatePaths(value: Record<string, unknown>, graph: NativeGraph
 }
 
 export interface Segment {
+  editKey?:string;
   id:string; members:string[]; activity:string; activities:string[];
   actions:string[]; highlights:string[]; reason:string;
 }
@@ -137,7 +138,7 @@ export function validNarrative(raw:unknown,claims:Claim[]):raw is Narrative {
       return true;
     };
     for (const g of s.segments) {
-      if (!g || typeof g.id!=="string" || groups.has(g.id) || typeof g.activity!=="string"
+      if (!g || (g.editKey!==undefined && (typeof g.editKey!=="string"||!/^[a-f0-9]{64}$/.test(g.editKey))) || typeof g.id!=="string" || groups.has(g.id) || typeof g.activity!=="string"
         || typeof g.reason!=="string" || !strings(g.activities) || !strings(g.members) || !g.members.length
         || !g.members.every(id=>take(id,"event")) || !strings(g.actions) || !strings(g.highlights)) return false;
       groups.add(g.id);
