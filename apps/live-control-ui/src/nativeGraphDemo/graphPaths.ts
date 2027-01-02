@@ -20,6 +20,8 @@ export interface Claim {
     facets: [string, "item"][];
   };
 }
+export type PathNames = {nodes: ReadonlyArray<{id: string; name: string}>};
+
 export interface Paths { narrative?: Narrative; partial_facets?: boolean; claims: Claim[]; groups: string[][]; related: [string, string][] }
 
 const categories = new Map([

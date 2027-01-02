@@ -18,6 +18,11 @@ const DirectSessions = deferredComponent(
   "Sessions",
 );
 
+const DirectConnections = deferredComponent(
+  () => import("./nativeGraphDemo/DirectSessions").then(module => ({default: module.DirectConnections})),
+  "Connections",
+);
+
 export type GraphClient = ManagedNativeGraphApiClient["api"];
 export const WarmWorldGraph = createContext<GraphClient | null>(null);
 
@@ -35,9 +40,11 @@ export function ManagedWorldGraph({ worldId, worldTitle, stateScopeId, openBuild
   const linkedEdgeId = worldId && params.get("world") === worldId ? params.get("edge") : null;
   const currentApi = useMemo(() => api && freshInitialRead
     ? { ...api, readInitialGraph: () => api.readGraph() } : api, [api, freshInitialRead]);
+  const directView = params.get("view");
   if (currentApi?.readSessions && worldId && params.get("world") === worldId &&
-      params.get("view") === "sessions" && !linkedNodeId && !linkedEdgeId) {
-    return <DirectSessions key={stateScopeId} api={currentApi} world={worldId} title={worldTitle} scope={stateScopeId}/>;
+      !linkedNodeId && !linkedEdgeId && (directView === "sessions" || directView === "connections")) {
+    const View = directView === "connections" ? DirectConnections : DirectSessions;
+    return <View key={stateScopeId} api={currentApi} world={worldId} title={worldTitle} scope={stateScopeId}/>;
   }
   return currentApi
     ? <NativeGraphDemo api={currentApi} embedded mode="managed" worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={openBuildHref} entityOnlyDetails={auth.status === "authenticated"} linkedNodeId={linkedNodeId} linkedEdgeId={linkedEdgeId} />
