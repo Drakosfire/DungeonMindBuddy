@@ -93,13 +93,22 @@ class Revision(_Record):
 
 
 class Decision(_Record):
+    # Host-only. A GM may narrow an offer before choosing a proposal.
+    # An ordinary adoption must never be replaced by another adoption.
+    initial_constraint: Literal[True] | None = Field(default=None, exclude_if=lambda v: v is None)
     version: Literal["creative_decision_v1"] = "creative_decision_v1"
     sources: tuple[Source, ...] = Field(min_length=2)
     choice: Choice | Exclusion | None
 
     @model_validator(mode="after")
     def lineage(self):
-        if len(self.sources) == 2 and not isinstance(self.choice, Choice):
+        if self.initial_constraint:
+            if len(self.sources) != 2 or not (
+                isinstance(self.choice, Exclusion)
+                or isinstance(self.choice, Choice) and self.choice.rejected
+            ):
+                raise ValueError("An initial constraint requires an explicit rejection")
+        elif len(self.sources) == 2 and not isinstance(self.choice, Choice):
             raise ValueError("An adoption needs a choice")
         first = self.sources[0]
         if any(s.scope != first.scope for s in self.sources):
@@ -157,6 +166,27 @@ def adopt(offers: tuple[Source, ...], gm: Source, selection: Adoption) -> Decisi
     return Decision(
         sources=(offers[selection.offer_exchange], gm), choice=selection.choice
     )
+
+
+def first_constraint(offer: Source, gm: Source, change: Revision) -> Decision | None:
+    """A GM can rule something out before settling on any proposal."""
+    choice = change.replacement
+    if choice is None or (isinstance(choice, Choice) and not choice.rejected):
+        return None
+    return Decision(sources=(offer, gm), choice=choice, initial_constraint=True)
+
+
+def pick_after_constraint(current: Decision, offer: Source, pick: Choice) -> Revision | None:
+    """Advance the same offer once. Only an explicit correction can lift a veto."""
+    prior = current.choice
+    if not current.initial_constraint or current.sources[0] != offer or not isinstance(prior, Choice):
+        return None
+    combined = Choice(
+        adopted=pick.adopted,
+        rejected=tuple(dict.fromkeys((*prior.rejected, *pick.rejected))),
+        unresolved=tuple(dict.fromkeys((*prior.unresolved, *pick.unresolved))),
+    )
+    return Revision(operation="correct", replacement=combined)
 
 
 def revise(

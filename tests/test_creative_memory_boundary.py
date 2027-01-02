@@ -84,7 +84,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert reopened == original and restored == exchanges
 
 
-@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
+@pytest.mark.parametrize("case", ["first_rejection", "later_pick", "drop_constraint", "first_exclusion", "no_rejection", "ordinary_readopt",
+                                  "correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
@@ -116,6 +117,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             if change:
                 operation, choice = change
                 response["creative_decision"] = dict(operation=operation, offer_exchange=reference, choice=choice)
+            elif "creative_decision" in body["text"]["format"]["schema"]["properties"]:
+                response["creative_decision"] = None
             return response
 
         def inspect(service, world, capture_pointer, post, wire, decisions, **_):
@@ -200,7 +203,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
-                if case == "exclude":
+                if case in ("exclude", "first_exclusion"):
                     assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
                     assert "humming lantern" not in str(payload)
                 else:
@@ -229,8 +232,38 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 writer_segments=None if lookup else [dict(kind="discussion", text=reply)])
 
     original = send(offer, "A bronze kite or a singing lantern.")
+    if case == "first_exclusion":
+        exclusion = dict(scene="harbor festival", avoid="kites")
+        send("No kites at this festival.", "Understood.", change=("exclude", exclusion))
+        send(question, "A crowd gathers.", fresh=True, expected=exclusion)
+        return
+    if case in ("first_rejection", "later_pick", "drop_constraint", "no_rejection"):
+        constraint = dict(initial, adopted="Lanterns are still a possibility.")
+        if case == "no_rejection":
+            constraint["rejected"] = []
+        send("Keep lanterns possible. Who made them is open." +
+             ("" if case == "no_rejection" else " The kite never existed."),
+             "Still open.", change=("correct", constraint))
+        expected = None if case == "no_rejection" else constraint
+        if case == "drop_constraint":
+            send("Forget that.", "Understood.", change=("withdraw", None))
+            expected = None
+        if case in ("later_pick", "drop_constraint"):
+            send("When does the parade start?", "At dusk.")
+            send("Use the humming lantern.", "Agreed.", change=("adopt", dict(
+                adopted="humming lantern", rejected=[], unresolved=[])))
+            if case == "later_pick":
+                expected = revised
+        send(question, "A crowd gathers.", fresh=True, expected=expected)
+        return
     send("Keep the second, drop the kite, leave the maker open.",
          "Agreed. Add a bell?" if case == "ambiguous" else "Agreed.", change=("adopt", initial))
+    if case == "ordinary_readopt":
+        send("Add a drum.", "Agreed.", change=("adopt", revised))
+        import psycopg
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute("SELECT payload->'choice' FROM agent.creative_revision").fetchall() == [(initial,)]
+        return
     if case == "ambiguous":
         # The adoption also introduced another offer. An index alone cannot
         # distinguish the two decisions, so neither one may be withdrawn.

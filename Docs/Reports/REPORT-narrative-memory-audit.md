@@ -130,4 +130,25 @@ A correction retires the preceding head atomically. A withdrawal supersedes it w
 
 [Creative writer format](../../src/application_state/agent_conversation/creative_writer.py) extends the ordinary answer with a nullable choice. Only an ordered prior exchange is eligible. The response prompt adds the named instruction layer only for this shape. The first answer retains its original schema and instructions. No extra request is needed. This contract alone does not enable the format at dispatch or persist decisions.
 
-The host must verify the original request, retain raw responses, validate the ordinary answer separately and resolve any proposed exchange against the exact authorized speaker pairs. Invalid proposals grant no authority. A correction or withdrawal requires an unambiguous live decision and matching expected revision. Preserve questions and rejected options as such. The [tests](../../tests/test_creative_writer.py) check encoding, rejection and instruction provenance. Whether the model correctly recognizes a real choice remains an empirical question.
+The host must verify the original request, retain raw responses, validate the ordinary answer separately and resolve any proposed exchange against the exact authorized speaker pairs. Invalid proposals grant no authority. A change to a saved decision requires an unambiguous live decision and matching expected revision. Preserve questions and rejected options as such. The [tests](../../tests/test_creative_writer.py) check encoding, rejection and instruction provenance. Whether the model correctly recognizes a real choice remains an empirical question.
+
+
+### Rejecting a suggestion before choosing one
+
+A GM may reject part of an offer before deciding what to use. If the selected
+exchange has no decision history, a typed correction with explicit rejections
+or an explicit scene exclusion may establish the first constraint. Withdrawal
+and corrections without rejections cannot start a record. No transcript parsing
+or extra model request is involved.
+
+The stored initial_constraint marker belongs to the host. Existing records
+omit it. The first subsequent adoption on that exact offer may replace the
+tentative proposal while retaining explicit rejections and open questions
+in order. This consumes the marker. A scene exclusion retains its scene scope
+and requires an explicit revision to replace it. Ambiguity, withdrawal and
+inaccessible sources cannot authorize a new version of the same decision.
+
+The payload extension needs a compatible reader before writing. After a write,
+recover forward. Preserve source turns, previous revisions and the original
+writer response. The focused tests cover cold projection and the distinction
+between a first constraint and an ordinary adoption.
