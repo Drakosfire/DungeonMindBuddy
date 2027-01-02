@@ -29,14 +29,17 @@ GUIDANCE = (
 def eligible(execution):
     from .direction_binding import creative
     from .native_evidence_view import direct_selection
+    from .native_execution import orientation_origin
 
     # An optional lookup is still a direct discussion until a read occurs.
     if not creative(execution) or not direct_selection(execution):
         return False
     intent = execution.policy.action.intent
     return (
-        intent.surface_id == "workspace"
-        and intent.origin_work is None
+        (
+            (intent.surface_id == "workspace" and intent.origin_work is None)
+            or (orientation_origin(execution) == "build" and intent.origin_work.work.kind == "build")
+        )
         and not intent.authored_references
         and not intent.working_text
         and not intent.pending_scene
@@ -45,14 +48,48 @@ def eligible(execution):
     )
 
 
-def select(conn, turn, *, scope: Scope | None = None):
+def direct_work(work, execution):
+    """Only add to ordinary cold discussion. Page orientation is validated separately."""
+    return (
+        isinstance(work, dict)
+        and work.get("requested_work") == "discuss"
+        and work.get("dialogue_reference") == []
+        and execution.policy.action.surface_id == "world"
+        and ("page_context" in work) == (execution.policy.action.intent.surface_id == "build")
+        and not work.keys() - {"requested_work", "dialogue_reference", "page_context"}
+    )
+
+
+def _destination(conn, turn, *, lock):
+    # World-level choices can accompany a private Build page. The page itself
+    # supplies neither search terms nor authority to remember campaign prep.
+    intent = turn.graph_context_execution.policy.action.intent
+    if intent.surface_id == "workspace":
+        return intent.origin_work is None
+    if intent.surface_id != "build" or not intent.origin_work or intent.origin_work.text_selection:
+        return False
+    work = intent.origin_work.work
+    return work.kind == "build" and conn.execute(
+        """
+        SELECT 1 FROM content.work_object w
+        JOIN content.page_metadata p USING (work_object_id)
+        JOIN content.work_revision r ON r.work_revision_id=w.current_revision_id AND r.work_object_id=w.work_object_id
+        WHERE w.work_object_id=%s AND w.world_id=%s AND w.kind='worldbuilding_source'
+          AND w.status='active' AND w.object_revision=%s AND r.content_sha256=%s
+          AND p.visibility_state='internal'
+        """ + (" FOR SHARE OF w, p" if lock else ""),
+        (UUID(work.object_id), turn.world_id, work.expected_revision, work.expected_content_sha256),
+    ).fetchone() is not None
+
+
+def select(conn, turn, *, scope: Scope | None = None, lock_destination=False):
     """Match a topic in the GM's original brief, never the assistant's suggestions.
 
     Require corroboration beyond a single shared word. Ambiguous best matches
     abstain. No transcript, alternate candidate or identifier goes to the writer.
     """
 
-    if turn.sequence != 1:
+    if turn.sequence != 1 or not _destination(conn, turn, lock=lock_destination):
         return None
     rows = conn.execute(
         """
@@ -147,7 +184,7 @@ def bind(turn, execution, scope, resumed):
 
 
 def verify(conn, turn, pin):
-    selected = select(conn, turn)
+    selected = select(conn, turn, lock_destination=True)
     if not selected or selected[0] != pin:
         raise ApplicationStateConflictError(
             "Creative decision changed before authorization"

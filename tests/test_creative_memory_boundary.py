@@ -87,7 +87,9 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
-                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo"])
+                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
+                                  "build_lore", "build_unrelated", "build_recap", "build_public",
+                                  "build_reclaim", "build_revoked"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -101,6 +103,23 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
 
     def send(message, reply, *, change=None, fresh=False, expected=None, start=False, reference=0):
         pi_world_loop._shutdown()
+        origin = None
+        if fresh and case.startswith("build_"):
+            from hashlib import sha256
+            from tests.page_fixtures import create_page_fixture, save_page
+            from application_state.content import pages as content_pages
+
+            page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Market",
+                kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+                authority_state="draft", visibility_state="player_safe" if case == "build_public" else "internal")
+            page_text = "The harbor festival opens tomorrow.\n\n## Wharf\n\nThe secret password is albatross."
+            saved = save_page(tmp_path, page.document_id, page_text)
+            revision = saved.revision
+            if case == "build_recap":
+                revision = content_pages.update_page(page.document_id, world_id="managed", expected_revision=revision,
+                    recap_campaign_id="managed", recap_session=19).page.object_revision
+            origin = dict(work=dict(kind="build", object_id=str(page.document_id),
+                expected_revision=revision, expected_content_sha256=sha256(page_text.encode()).hexdigest()))
         lookup = fresh and case == "lookup"
         optional = fresh and case.startswith("optional")
         packets = []
@@ -141,7 +160,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     conversation_id=original))
             overrides = dict(conversation_baseline=capture_pointer())
             continuation = None
-            if fresh and case.removeprefix("optional_") in ("reclaim", "revoked"):
+            if fresh and case.removeprefix("optional_").removeprefix("build_") in ("reclaim", "revoked"):
                 from tests.test_plan_jev_writer import interrupt_unstarted_writer
                 from apps.live_control_server.services.build_construction_stream import reply_sink
                 token = reply_sink.set(lambda *_: None)
@@ -155,6 +174,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert bool(grant.first_read_offer) == optional
                 continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id),
                                     revision=lost.revision)
+                if case == "build_revoked":
+                    save_page(tmp_path, page.document_id, "Changed before recovery.")
                 if case in ("revoked", "optional_revoked"):
                     from application_state.agent_conversation.types import ConversationDeleteCommand
                     pointer = service.get_world_pointer(world)
@@ -166,7 +187,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 # The answer-only lease cannot resume a tool-capable dispatch.
                 assert not packets and "turn_continuation_unavailable" in result.text
                 return
-            if fresh and case == "revoked":
+            if fresh and case in ("revoked", "build_revoked"):
                 assert not wire.calls and (result.status_code in (409,503) or '"kind": "error"' in result.text)
                 return
             assert result.status_code == 200, result.text[-400:]
@@ -201,6 +222,10 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
+                if origin:
+                    assert work["page_context"]["title"] == "Market"
+                    assert "The harbor festival opens tomorrow." in work["page_context"]["introduction_and_headings"]
+                    assert "albatross" not in str(payload)
                 if case in ("exclude", "manual_exclude"):
                     assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
                     assert "humming lantern" not in str(payload)
@@ -217,6 +242,21 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                         with pytest.raises(ApplicationStateConflictError):
                             creative_recall.verify(conn, rows[-1], pin.model_copy(
                                 update={"reference_sha256": "0"*64}))
+                        if origin:
+                            creative_recall.verify(conn, rows[-1], pin)
+                            with psycopg.connect(application_state_dsn, autocommit=True) as other:
+                                for table in ("work_object", "page_metadata"):
+                                    with pytest.raises(psycopg.errors.LockNotAvailable):
+                                        other.execute(
+                                            f"SELECT 1 FROM content.{table} WHERE work_object_id=%s FOR UPDATE NOWAIT",
+                                            (page.document_id,),
+                                        )
+                    if origin:
+                        save_page(tmp_path, page.document_id, "A changed page.")
+                        with psycopg.connect(application_state_dsn) as conn:
+                            assert creative_recall.select(conn, rows[-1]) is None
+                            with pytest.raises(ApplicationStateConflictError):
+                                creative_recall.verify(conn, rows[-1], pin)
                 if case in ("http", "http_undo"):
                     _private_trace_reads(app, patch, api, user, rows[-1].turn_id, url, latest, case)
                 if expected is None:
@@ -224,10 +264,10 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             return current
 
         with monkeypatch.context() as patch:
-            return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if fresh else "build",
+            return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if fresh and not origin else "build",
                 "native_pages" if lookup else "direct", request, retry_probe=inspect, message_override=message,
                 experiment=(profile, packets, None), creative_answer=answer,
-                native_pages=pages, review_move="finish" if lookup else None,
+                saved_origin=origin, real_saved_page=bool(origin), native_pages=pages, review_move="finish" if lookup else None,
                 first_read="read" if lookup else "prose" if optional else None,
                 writer_segments=None if lookup else [dict(kind="discussion", text=reply)])
 
@@ -261,9 +301,9 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         send("Keep the bell.", "Agreed.", change=("adopt", dict(adopted="bell", rejected=[], unresolved=[])))
     if case == "lookup":
         question = "At the harbor festival, what did Névé hide?"
-    if case == "unrelated":
+    if case in ("unrelated", "build_unrelated"):
         question = "Create a desert encounter."
-    expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
+    expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional", "build_lore", "build_recap", "build_reclaim") else None
     if case in ("http", "http_undo"):
         from types import SimpleNamespace
         from fastapi import FastAPI

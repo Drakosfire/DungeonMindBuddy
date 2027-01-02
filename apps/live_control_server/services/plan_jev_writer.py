@@ -700,8 +700,9 @@ class PlanJevWriter:
                     self.work_frame | self.provider_work,
                     build_local=receipt.work_context.surface_id == "build",
                     format_version=format_version, execution=turn.graph_context_execution)
+            from application_state.agent_conversation.creative_recall import direct_work
             if ((direct_dialogue or self._resumed_writer is not None)
-                    and self.provider_work == {"requested_work": "discuss", "dialogue_reference": []}):
+                    and direct_work(self.provider_work, turn.graph_context_execution)):
                 from .world_experiment import creative_scope
                 from application_state.agent_conversation.creative_recall import bind as bind_recall
                 selection = bind_recall(turn, execution, creative_scope(adapter), self._resumed_writer)
