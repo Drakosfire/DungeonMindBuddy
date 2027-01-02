@@ -366,3 +366,22 @@ def test_timing_change_does_not_fragment_combat():
         ]
     )
     assert len(groups) == 1 and groups[0]["activity"] == "combat"
+
+
+@pytest.mark.parametrize(
+    "predicate, modality, standing, expected",
+    [
+        ("shouts to kill", "warning", "observed", False),
+        ("calls for strikes", "request", "reported", False),
+        ("hits but does not fell", "attack", "reported", True),
+        ("shoots but fails to wound", "attack", "observed", True),
+        ("does not hit but retreats", "attack", "reported", False),
+        ("hits but does not fell", "attack", "proposed", False),
+    ],
+)
+def test_speech_and_result_scope(predicate, modality, standing, expected):
+    beat = row(1, predicate, standing=standing)
+    beat.record["modality"] = modality
+    groups = construct([row(0, "attacks"), beat, row(2, "shoots")])
+    assert any(beat.claim in g["actions"] for g in groups) is expected
+    assert beat.record["predicate"] == predicate
