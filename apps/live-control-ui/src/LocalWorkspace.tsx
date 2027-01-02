@@ -4,7 +4,7 @@ import { DocumentReferenceSurfaceHost } from './documentReference/DocumentRefere
 import type { ComponentType, ReactNode } from "react";
 import { graphStartupTimingEnabled, warmGraphStartupForTiming } from "./nativeGraphDemo/graphStartupTiming";
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
-import { directOwnerGraphView } from "./appEntryShared";
+import { directOwnerGraphView } from "./chrome/appNavigation";
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
