@@ -59,7 +59,7 @@ def select(conn, turn, *, scope: Scope | None = None):
         WITH terms AS (
             SELECT tsvector_to_array(to_tsvector('english', %s)) AS question
         ), matches AS (
-            SELECT r.adoption_id, r.payload, dest.scope_sha256,
+            SELECT r.adoption_id, COALESCE(r.gm_edits->-1->'decision',r.payload) AS payload, dest.scope_sha256,
                 cardinality(ARRAY(
                     SELECT unnest(terms.question) INTERSECT
                     SELECT unnest(tsvector_to_array(to_tsvector('english', t.user_text)))

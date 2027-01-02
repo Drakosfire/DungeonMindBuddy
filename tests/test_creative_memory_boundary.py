@@ -86,7 +86,8 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
 
 @pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
-                                  "optional_reclaim", "optional_revoked", "exclude", "other_scene"])
+                                  "optional_reclaim", "optional_revoked", "exclude", "other_scene",
+                                  "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -200,7 +201,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
                 assert work["dialogue_reference"] == []
-                if case == "exclude":
+                if case in ("exclude", "manual_exclude"):
                     assert work["creative_reference"] == dict(kind="gm_scene_exclusion", **exclusion)
                     assert "humming lantern" not in str(payload)
                 else:
@@ -261,4 +262,36 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
     if case == "unrelated":
         question = "Create a desert encounter."
     expected = revised if case in ("correct", "trashed_tie", "reclaim", "optional") else None
+    if case.startswith("manual"):
+        import psycopg
+        from application_state.agent_conversation.creative_capture import authorized_pair
+        from application_state.agent_conversation.creative_decisions import Choice, Decision, Exclusion
+        from application_state.agent_conversation.creative_management import Edit, apply
+        from application_state.agent_conversation.native_statement_input import digest
+        with psycopg.connect(application_state_dsn) as conn:
+            raw, = conn.execute("SELECT payload::text FROM agent.creative_revision WHERE NOT superseded").fetchone()
+            original_decision = Decision.model_validate_json(raw)
+            def update(previous, op, replacement=None):
+                return apply(conn, previous.sources[0].scope, previous.sources[1].turn,
+                             lambda owner, turn: authorized_pair(conn, owner, turn),
+                             Edit(expected=digest(previous), operation=op, replacement=replacement))
+            changed = dict(revised, adopted="bright mirror")
+            edited = update(original_decision, "correct", Choice.model_validate_json(json.dumps(changed)))
+            expected = changed
+            if case == "manual_undo":
+                update(edited, "undo")
+                expected = revised
+            elif case == "manual_forget":
+                update(edited, "forget")
+                expected = None
+            elif case in ("manual_exclude", "manual_elsewhere"):
+                update(edited, "supersede", Exclusion(**exclusion))
+                expected = exclusion
+                if case == "manual_elsewhere":
+                    question = "Give me decorations for the harbor market."
+                    expected = None
+        if case in ("manual", "manual_undo"):
+            # Only the chat is visible to the proposing model. A manual edit
+            # owns the head even when Undo restored the original wording.
+            send("Drop that.", "Understood.", change=("withdraw", None), reference=1)
     send(question, "A crowd gathers.", fresh=True, expected=exclusion if case == "exclude" else expected)

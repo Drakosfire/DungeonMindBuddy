@@ -79,7 +79,7 @@ def current(
     scope = Scope.model_validate(scope)
     row = conn.execute(
         """
-        SELECT r.payload,r.turn_id,r.offer_id FROM agent.creative_revision r
+        SELECT COALESCE(r.gm_edits->-1->'decision', r.payload),r.turn_id,r.offer_id FROM agent.creative_revision r
         JOIN agent.creative_origin o USING (turn_id,world_id)
         WHERE r.world_id=%s AND o.scope_sha256=%s AND r.adoption_id=%s AND NOT r.superseded
     """,
@@ -101,20 +101,28 @@ def current(
     if not conn.execute(
         """
         SELECT 1 FROM agent.creative_revision r
-        WHERE r.turn_id=%s AND NOT r.superseded AND (
+        WHERE r.turn_id=%s AND NOT r.superseded
+          AND COALESCE(r.gm_edits->-1->'decision', r.payload)=%s AND (
             SELECT count(*) FROM agent.turn t JOIN agent.conversation c
               USING (conversation_id,world_id)
             WHERE t.turn_id=ANY(%s) AND t.status='completed'
               AND c.status IN ('active','archived')
         )=%s
     """,
-        (row[1], [s.turn for s in decision.sources], len(decision.sources)),
+        (
+            row[1],
+            Jsonb(row[0]),
+            [s.turn for s in decision.sources],
+            len(decision.sources),
+        ),
     ).fetchone():
         return None
     return decision
 
 
 def _append(conn, decision):
+    if decision.edit_id is not None:
+        raise ValueError("A chat turn cannot originate a direct GM edit")
     sources = decision.sources
     conn.execute(
         """
@@ -158,7 +166,7 @@ def change(
         result = conn.execute(
             """
             UPDATE agent.creative_revision SET superseded=true
-            WHERE turn_id=%s AND NOT superseded
+            WHERE turn_id=%s AND NOT superseded AND gm_edits='[]'::jsonb
         """,
             (old.sources[-1].turn,),
         )
