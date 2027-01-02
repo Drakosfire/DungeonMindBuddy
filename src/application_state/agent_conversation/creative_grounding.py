@@ -84,17 +84,25 @@ def current(conn, scope, turn, execution, proof: Grounding | None):
     catalogs = _catalogs(execution, scope.world)
     if tuple(c.catalog_sha256 for c in catalogs) != tuple(key for key, _ in proof.pages):
         return False
-    return all(conn.execute(
+    pages = [page for _, page in proof.pages]
+    if any(page.content_sha256 != catalog.source.revision.content_sha256
+           for page, catalog in zip(pages, catalogs, strict=True)):
+        return False
+    return conn.execute(
         """
-        SELECT 1 FROM content.work_object w
+        SELECT 1
+        FROM unnest(%s::uuid[], %s::bigint[], %s::text[]) AS pin(work_object_id, rev, digest)
+        JOIN content.work_object w USING (work_object_id)
         JOIN content.page_metadata p USING (work_object_id)
         JOIN content.work_revision r ON r.work_revision_id=w.current_revision_id
             AND r.work_object_id=w.work_object_id AND r.world_id=w.world_id
-        WHERE w.work_object_id=%s AND w.world_id=%s AND w.kind='worldbuilding_source'
+        WHERE w.world_id=%s AND w.kind='worldbuilding_source'
           AND w.status='active' AND (w.campaign_id IS NULL OR w.campaign_id=w.world_id)
           AND p.document_class='lore' AND p.visibility_state='internal'
           AND p.recap_campaign_id IS NULL AND p.recap_session IS NULL
-          AND w.object_revision=%s AND r.content_sha256=%s
+          AND w.object_revision=pin.rev AND r.content_sha256=pin.digest
+        HAVING count(*)=%s
         """,
-        (UUID(page.document_id), scope.world, page.registry_revision, page.content_sha256),
-    ).fetchone() for _, page in proof.pages)
+        ([UUID(p.document_id) for p in pages], [p.registry_revision for p in pages],
+         [p.content_sha256 for p in pages], scope.world, len(pages)),
+    ).fetchone() is not None
