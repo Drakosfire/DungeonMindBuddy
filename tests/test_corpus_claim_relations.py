@@ -119,3 +119,38 @@ def test_reference_subject_requires_local_proof_and_preserves_review():
     decision.disposition = "assigned"
     graph.components["f"] = ("part",)
     assert not subject(record, roles, graph)
+
+
+def test_reference_titles_require_scoped_whole_endpoints():
+    def read(text, names=("Ada", "North Forge", "Port"), category="person"):
+        return interpret(
+            "reference",
+            dict(proposition=text, entities=names, category=category),
+            [Argument(str(i), "about", name) for i, name in enumerate(names)],
+        )["edges"]
+
+    for sentence in (
+        "Ada is an elf, head of the North Forge and representative of trade.",
+        "Ada is the human leader of the North Forge, usually quiet.",
+        "Dwarf Ada heads the North Forge and represents miners.",
+        "Ada is the leader of North Forge. She lives in Port.",
+    ):
+        assert read(sentence) == [("0", "leads", "1")]
+    assert read("Ada is the owner of North Forge.") == [("0", "owns", "1")]
+    for sentence in (
+        "Ada is the ostensible leader of North Forge.",
+        "Ada is the former owner of North Forge.",
+        "Ada is a candidate, head of North Forge.",
+        "Ada is the leader of North Forge West.",
+        "Ada is the owner of North Forge and Port.",
+        "Ada is the leader of North Forge, usually only if elected.",
+        "Ada is the owner of North Forge?",
+        "Ada heads toward Port.",
+        "Ada is the owner of North Forge, usually according to rumors.",
+        "Former Ada leads North Forge.",
+        "Rumor has it Ada is the owner of North Forge.",
+    ):
+        assert read(sentence) == []
+    assert not read("Ada is the head of Port.", category="rumor")
+    assert not read("Elf Ada heads the Port.", ("Ada", "Elf Ada", "Port"))
+    assert not read("Ada is the owner of North Forge.", ("Ada", "Port"))
