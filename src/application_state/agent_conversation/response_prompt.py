@@ -343,7 +343,13 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
                         editable_chat, accent_preview, build_review, single_variant_base, build_source_status,
                         graph_save_readback, graph_guidance, build_clarification_choices))):
             raise ValueError("Direct dialogue cannot replace an active evidence or action contract")
-        return ResponsePrompt((VOICE, DIRECT) + ((DIALOGUE_RECALL,) if prior_dialogue else ()))
+        components = (VOICE, DIRECT) + ((DIALOGUE_RECALL,) if prior_dialogue else ())
+        if "creative_decision" in answer_schema["properties"]:
+            from .creative_writer import GUIDANCE
+            if not prior_dialogue:
+                raise ValueError("Creative selection requires an earlier exchange")
+            components += (ResponsePromptComponent("creative_decision", "1", GUIDANCE),)
+        return ResponsePrompt(components)
     components = (VOICE, EVIDENCE)
     if not world_reply or answer_schema is None or _needs_citation_guidance(answer_schema):
         components += (RECAP_CITATIONS if recap_pages else CITATIONS,)
