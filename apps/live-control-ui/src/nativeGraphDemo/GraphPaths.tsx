@@ -74,7 +74,7 @@ function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, st
   </dialog>;
 }
 
-export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select}: Pick<Props,"initial"|"inspect"> & {graph:PathNames; paths:Paths; select(id:string|null):void}) {
+export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select, preview=false}: Pick<Props,"initial"|"inspect"> & {graph:PathNames; paths:Paths; select(id:string|null):void; preview?:boolean}) {
   const [query, search] = useState("");
   const [session, setSession] = useState("");
   const [kind, filter] = useState("");
@@ -108,7 +108,7 @@ export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select
   },[graph,paths]);
   const sessions = useMemo(() => Array.from(new Set(cards.flatMap(({c}) =>
     c.session == null ? [] : [c.session]))).sort((a,b)=>b-a), [cards]);
-  const needle = query.trim().toLowerCase();
+  const needle = preview ? "" : query.trim().toLowerCase();
   const current = focus && cards.some(({c,people})=>c.id===focus || people.has(root.get(focus) ?? focus)) ? focus : null;
   function matchesKind(c: Paths["claims"][number]) {
     switch (kind) {
@@ -132,7 +132,7 @@ export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select
     <div className="buddy-paths-tools">
       <input type="search" placeholder="Find a name, place or action" aria-label="Find connections" value={query}
         onChange={e=>{search(e.target.value); show(30);}}/>
-      <select aria-label="Connection type" value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
+      <select aria-label="Connection type" disabled={preview} value={kind} onChange={e=>{filter(e.target.value);show(30);}}>
         <option value="">All connections</option><option value="event">Events</option>
         <option value="character">Characters</option><option value="location">Locations</option>
         <option value="collective">Groups</option><option value="creature">Creatures</option>
@@ -142,7 +142,7 @@ export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select
         <option value="reviewed">Reviewed links</option>
         <option value="directed">Derived relationships</option><option value="item">Crafted items</option>
       </select>
-      {sessions.length>0 && <select aria-label="Session number across campaigns" value={session}
+      {sessions.length>0 && <select aria-label="Session number across campaigns" disabled={preview} value={session}
         onChange={e=>{setSession(e.target.value);show(30);}}>
         <option value="">All sessions</option>
         {sessions.map(n=><option key={n} value={n}>Session {n}</option>)}
@@ -150,26 +150,26 @@ export function ConnectionsBrowser({graph, paths, initial:focus, inspect, select
     </div>
     <div className="buddy-paths-count" role="status">
       {current && <button onClick={()=>follow(null)}>Clear focus · {names.get(current)}</button>}
-      {hits.length} of {cards.length} statements
+      {preview ? "Recent statements" : <>{hits.length} of {cards.length} statements</>}
       {["character","location","organizations","items","collective","creature"].includes(kind) &&
         <span>Coverage is partial. This filter uses source categories, reviewed roles and wording in crafting and handoff events.</span>}
       {paths.partial_facets && <span>Some source classifications could not be checked.</span>}
     </div>
-    <div className="buddy-paths-list" key={JSON.stringify([current,query,kind,session])}>
+    <div className="buddy-paths-list" key={JSON.stringify([current,needle,kind,session])}>
       {hits.slice(0,limit).map(({c})=>{
         const reviewedType = (id:string) => {
           const type = c.reviewed_facets?.find(([rid])=>rid===id)?.[1];
           return type && <small> · Reviewed {type==="collective" ? "group" : type}</small>;
         };
         const role = (field: string) => c.roles.filter(([,r])=>r===field).map(([id])=>
-          <button key={id} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}{reviewedType(id)}
+          <button key={id} disabled={preview} onClick={()=>follow(id)} title="Follow this participant">{names.get(id)}{reviewedType(id)}
             {c.subject_facet?.[0]===id && <small> · Source category · {c.category}</small>}
           </button>);
         const reporter=role("reporter");
         const edges = c.semantic?.edges ?? [];
         const others = c.roles.filter(([id, field])=>field==="about"
           && !edges.some(([a,,b])=>a===id || b===id));
-        const participant = (id: string) => <button type="button" onClick={()=>follow(id)}>
+        const participant = (id: string) => <button type="button" disabled={preview} onClick={()=>follow(id)}>
           {names.get(id)}{reviewedType(id)}{c.semantic?.facets.some(([rid])=>rid===id) && <small> Item</small>}
         </button>;
         return <article key={c.id}>
