@@ -10327,6 +10327,7 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     assert response.json()["claims"] == []
     assert response.json()["scope"]["revision_id"] == revision
     assert "no-store" in response.headers["cache-control"]
+    assert "content-encoding" not in response.headers
 
     def revoke(bound):
         x.records["managed"] = x.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
@@ -10335,6 +10336,68 @@ def test_graph_paths_require_current_owner_and_exact_revision(hosted, monkeypatc
     roles.side_effect = revoke
     denied = x.client.post("paths", json=body)
     assert denied.status_code == 403 and "claims" not in denied.json()
+
+
+@pytest.mark.parametrize("route", ["paths", "sessions"])
+def test_graph_owner_views_negotiate_lossless_gzip(hosted, monkeypatch, route):
+    from apps.live_control_server.services import native_graph_paths
+
+    binding = hosted.lane.bound
+    revision = hosted.lane.repo.get_head(binding["native_world_id"]).head_revision_id
+    body = {"managed_world_id": "managed"}
+    if route == "paths":
+        body.update(
+            native_world_id=binding["native_world_id"],
+            binding_version=3,
+            revision_id=revision,
+        )
+    context = SimpleNamespace(
+        head=SimpleNamespace(revision_id=revision, source_epoch=1),
+        database=None, projection="owner", domain=None, profile=None,
+    )
+    monkeypatch.setattr(native_graph_paths, "_retained", native_graph_paths._LastIndex())
+    monkeypatch.setattr(native_graph_paths.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(native_graph_paths, "_support", lambda _: "active")
+    monkeypatch.setattr(
+        native_graph_paths, "read_visible_record_facts",
+        lambda *args, **kwargs: SimpleNamespace(head=context.head, assertions=()),
+    )
+    monkeypatch.setattr(native_graph_paths, "_roles", lambda _: (SimpleNamespace(claims={}), None, {}))
+    summary = "Évidence and terms. " * 1500
+    monkeypatch.setattr(native_graph_paths, "project_narrative", lambda *_: {"summary": summary})
+
+    def read(encodings, **kwargs):
+        return hosted.client.post(
+            route, json=body, headers={"Accept-Encoding": encodings}, **kwargs,
+        )
+
+    identity = read("identity")
+    assert identity.status_code == 200, identity.text
+    assert identity.json()["narrative"] == {"summary": summary}
+    assert "no-store" in identity.headers["cache-control"]
+    assert "content-encoding" not in identity.headers
+
+    for encodings in ("br, GZip", "*;q=0.5", "gzip;q=0.6, identity;q=0.4"):
+        compressed = read(encodings)
+        assert compressed.status_code == 200
+        assert compressed.content == identity.content
+        assert compressed.headers["content-type"] == identity.headers["content-type"]
+        assert compressed.headers["content-encoding"] == "gzip"
+        assert int(compressed.headers["content-length"]) < len(identity.content) // 2
+        assert "accept-encoding" in compressed.headers["vary"].lower()
+        assert compressed.headers["cache-control"] == identity.headers["cache-control"]
+
+    for encodings in ("", "x-gzip-other", "gzip;q=0,*;q=1", "gzip;q=0.2, identity;q=1", "gzip, gzip;q=0"):
+        response = read(encodings)
+        assert response.status_code == 200
+        assert response.content == identity.content
+        assert "content-encoding" not in response.headers
+        assert "accept-encoding" in response.headers["vary"].lower()
+
+    denied = read("gzip", session="other-session")
+    assert denied.status_code == 403
+    assert "content-encoding" not in denied.headers
+    assert "narrative" not in denied.json()
 
 
 def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
