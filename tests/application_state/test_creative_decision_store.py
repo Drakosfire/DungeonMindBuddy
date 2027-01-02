@@ -17,6 +17,7 @@ from application_state.agent_conversation.creative_decisions import (
     adopt,
 )
 from application_state.agent_conversation.dialogue_projection import completed_pair
+from application_state.agent_conversation.creative_library import entries
 from application_state.agent_conversation.native_statement_input import digest
 from application_state.agent_conversation.types import (
     ConversationBaseline,
@@ -112,6 +113,13 @@ def test_cold_decision(application_state_dsn, withdraw):
         dsn, service, other, "Forget it" if withdraw else "Make it silver", "Understood"
     )
     with psycopg.connect(dsn) as conn:
+        [item] = entries(conn, GM, allow)
+        assert item.choice == choice
+        assert item.adoption_id == gm.turn
+        assert item.revision_sha256 == digest(original)
+        assert item.adopted_at == item.revised_at
+        assert [o.turn for o in item.origins] == [offer.turn, gm.turn]
+        assert "Decorations?" not in item.model_dump_json()
         assert store.current(conn, GM, gm.turn, allow) == original
         for key, value in (
             ("world", "other"),
@@ -119,6 +127,7 @@ def test_cold_decision(application_state_dsn, withdraw):
             ("campaign", None),
             ("branch", "alternative"),
         ):
+            assert not entries(conn, GM.model_copy(update={key: value}), allow)
             assert (
                 store.current(conn, GM.model_copy(update={key: value}), gm.turn, allow)
                 is None
@@ -153,13 +162,27 @@ def test_cold_decision(application_state_dsn, withdraw):
         assert store.current(conn, GM, gm.turn, allow) == (
             None if withdraw else updated
         )
+        if withdraw:
+            assert not entries(conn, GM, allow)
+        else:
+            [revised] = entries(conn, GM, allow)
+            assert revised.choice == updated.choice
+            assert revised.adopted_at == item.adopted_at
+            assert revised.revised_at >= revised.adopted_at
+            assert revised.revision_sha256 == digest(updated)
+            assert revised.origins[-1].conversation == other
+            assert not entries(
+                conn, GM, lambda s, t: None if t.turn_id == offer.turn else allow(s, t)
+            )
     service.set_conversation_trash(command(service, other), restore=False)
     with psycopg.connect(dsn) as conn:
+        assert not entries(conn, GM, allow)
         assert store.current(conn, GM, gm.turn, allow) is None
     service.delete_conversation(
         ConversationDeleteCommand(**command(service, other).model_dump())
     )
     with psycopg.connect(dsn) as conn:
+        assert not entries(conn, GM, allow)
         assert store.current(conn, GM, gm.turn, allow) is None
         assert conn.execute(
             "SELECT superseded FROM agent.creative_revision"
