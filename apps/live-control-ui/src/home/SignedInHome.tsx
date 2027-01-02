@@ -59,9 +59,9 @@ export function WorldWelcome({ route, createWorld, continuation }: {
       </a>}
       {continuation?.worldId && <div key={continuation.worldId} className="signed-in-home__graph-links">
         <a className="signed-in-home__continue signed-in-home__sessions"
-          href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=sessions"}>Open sessions in {continuation.worldName}</a>
+          href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=sessions"} onClick={interceptPrimaryNavigationClick}>Open sessions in {continuation.worldName}</a>
         <a className="signed-in-home__continue signed-in-home__sessions"
-          href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=connections"}>Explore connections</a>
+          href={worldScopedSurfaceHref("/graph", continuation.worldId) + "&view=connections"} onClick={interceptPrimaryNavigationClick}>Explore connections</a>
       </div>}
       <WorldSelector homeActions selectionPath={route ? undefined : "/build"} creationPath="/build" openForCreation={createWorld} />
     </div>
