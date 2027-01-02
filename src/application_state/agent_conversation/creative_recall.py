@@ -184,7 +184,9 @@ def bind(turn, execution, scope, resumed, *, access=None):
 
 
 def verify(conn, turn, pin, *, access=None):
-    selected = select(conn, turn, lock_destination=True, access=access)
+    from dataclasses import replace
+    selected = select(conn, turn, lock_destination=True,
+                      access=replace(access, lock_pages=True) if access else None)
     if not selected or selected[0] != pin:
         raise ApplicationStateConflictError(
             "Creative decision changed before authorization"

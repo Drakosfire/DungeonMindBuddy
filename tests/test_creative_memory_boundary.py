@@ -84,7 +84,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert reopened == original and restored == exchanges
 
 
-@pytest.mark.parametrize("case", ["grounded", "correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
+@pytest.mark.parametrize("case", ["grounded", "grounded_outage", "correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked",
                                   "withdraw_adoption", "withdraw_correction", "ambiguous", "optional", "lookup",
                                   "optional_reclaim", "optional_revoked", "exclude", "other_scene",
                                   "manual", "manual_undo", "manual_forget", "manual_exclude", "manual_elsewhere", "http", "http_undo",
@@ -120,7 +120,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     recap_campaign_id="managed", recap_session=19).page.object_revision
             origin = dict(work=dict(kind="build", object_id=str(page.document_id),
                 expected_revision=revision, expected_content_sha256=sha256(page_text.encode()).hexdigest()))
-        source_offer = case == "grounded" and message == offer
+        source_offer = case.startswith("grounded") and message == offer
         lookup = (fresh and case == "lookup") or source_offer
         optional = fresh and case.startswith("optional")
         packets = []
@@ -239,7 +239,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
                 assert ("creative_reference" in payload["instructions"]) == bool(expected)
                 assert [tool["name"] for tool in payload["tools"]] == (["read_source"] if optional else [])
-                if expected and case != "grounded":
+                if expected and not case.startswith("grounded"):
                     from application_state.agent_conversation import creative_recall
                     from application_state.errors import ApplicationStateConflictError
                     import psycopg
@@ -277,7 +277,7 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 first_read="read" if lookup else "prose" if optional else None,
                 writer_segments=None if lookup else [dict(kind="discussion", text=reply)])
 
-    if case == "grounded":
+    if case.startswith("grounded"):
         from types import SimpleNamespace
         import psycopg
         from fastapi import FastAPI
@@ -291,6 +291,16 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         offer = "At the harbor festival, what did Névé hide?"
         send(offer, "")
         initial = dict(adopted="silver bell procession", rejected=[], unresolved=[])
+        if case == "grounded_outage":
+            def outage(*args, **kwargs):
+                raise psycopg.OperationalError("Core unavailable")
+            with monkeypatch.context() as lost:
+                lost.setattr(native_corpus_source, "cited_workspace_origin", outage)
+                send("Use the silver bell.", "Agreed.", change=("adopt", initial))
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute("SELECT count(*) FROM agent.creative_revision").fetchone() == (0,)
+            send(question, "A crowd gathers.", fresh=True)
+            return
         send("Use that silver bell in a procession.", "Agreed.", change=("adopt", initial))
         cold = send(question, "The bell rings.", fresh=True, expected=initial)
         with psycopg.connect(application_state_dsn) as conn:
