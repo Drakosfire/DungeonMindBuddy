@@ -33,6 +33,7 @@ from . import native_graph_record_admission as admission
 from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
 from dungeonmind.application.vnext.errors import KnowledgeStaleParentRevisionError
 from dungeonmind.infrastructure.postgres.record_facts import RecordFactQuery, read_visible_record_facts
+from dungeonmind.infrastructure.postgres.record_source_release import record_source_release_is_current
 
 
 _QUERY = RecordFactQuery(
@@ -87,6 +88,22 @@ def _support(bound):
                                     bound["binding_version"])
 
 
+def _matches_record_head(pinned, observed):
+    return observed == pinned or (
+        observed.source_epoch > pinned.source_epoch
+        and replace(observed, source_epoch=pinned.source_epoch) == pinned
+    )
+
+
+def _current_source_authority(database, head, observed_epoch):
+    return observed_epoch == head.source_epoch or (
+        observed_epoch > head.source_epoch
+        and record_source_release_is_current(
+            database, space_id=head.space_id, acquired_epoch=head.source_epoch,
+        )
+    )
+
+
 def _catalogue(bound, principal, request, stale, *, sessions=False):
     from ..models.native_graph_explorer import NativeGraphPathsRequest
 
@@ -134,7 +151,9 @@ def _catalogue(bound, principal, request, stale, *, sessions=False):
             )
         except KnowledgeStaleParentRevisionError as exc:
             raise stale from exc
-        if selected.head != context.head:
+        if not _matches_record_head(context.head, selected.head) or not _current_source_authority(
+            context.database, context.head, selected.head.source_epoch,
+        ):
             raise stale
         labels = {} if key is not None else None
         entries = admitted_index(selected.assertions, labels=labels)
@@ -214,9 +233,11 @@ def read_paths(request, principal, *, sessions=False):
         view["related"] = _related(graph, view["claims"], bound, principal, record_head, stale)
         _facets(view, subjects, bound, principal, record_head, stale)
         latest = admission.record_name_scope(bound, principal)
-        if latest is None or latest.head != record_head or (
+        if latest is None or not _matches_record_head(record_head, latest.head) or (
             support is not None and _support(bound) != support
         ):
+            raise stale
+        if not _current_source_authority(latest.database, record_head, latest.head.source_epoch):
             raise stale
     else:
         head = explorer.native.read_repository().get_head(bound["native_world_id"])
@@ -257,7 +278,7 @@ def _passages(refs, bound, principal, head, stale):
         return (space, revision) == (head.space_id, head.revision_id)
 
     context = admission.record_name_scope(bound, principal)
-    if context is None or context.head != head:
+    if context is None or not _matches_record_head(head, context.head):
         raise stale
     access = open_record_source_catalog_if_active(
         native.read_repository(), space_id=head.space_id, revision_id=head.revision_id,
@@ -267,7 +288,9 @@ def _passages(refs, bound, principal, head, stale):
     if access is None:
         raise stale
     catalog = list_admitted_native_text_sources(access, evidence_ref_ids=refs)
-    if catalog.source_authority_epoch != head.source_epoch:
+    if catalog.source_authority_epoch < context.head.source_epoch or not _current_source_authority(
+        context.database, head, catalog.source_authority_epoch,
+    ):
         raise stale
     docs = {}
     for source in catalog.sources:
