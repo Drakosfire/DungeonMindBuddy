@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from .direction_binding import DirectionPin
+from .creative_recall import RecallPin
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -487,6 +488,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    creative_recall: RecallPin | None = Field(default=None, exclude_if=lambda value: value is None)
     creative_direction: DirectionPin | None = Field(default=None, exclude_if=lambda value: value is None)
     pi_direct: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     first_read_offer: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)

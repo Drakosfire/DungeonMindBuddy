@@ -251,7 +251,7 @@ def _estimate_native_writer_input(adapter, policy, budget, expected):
         raise WriterAccountingError('Native writer input could not be counted; the retained request was not sent.') from exc
 
 
-def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *, creative_direction=None, prompt_components=None,
+def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *, creative_direction=None, creative_recall=None, prompt_components=None,
                             composed_build_work: _ComposedBuildWork | None = None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None, prior_empty_wording=None):
@@ -306,6 +306,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                 if expected["tools"]:
                     work_commitment["first_read_offer"] = True
             work_commitment["creative_direction"] = creative_direction
+            work_commitment["creative_recall"] = creative_recall
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
@@ -547,6 +548,7 @@ class PlanJevWriter:
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         self.prior_empty_wording = None
         self.creative_direction = None
+        self.creative_recall = None
         self._pi_input_sha256 = None
         self.calls = []
         with measure("writer_packet_composition"):
@@ -696,6 +698,13 @@ class PlanJevWriter:
                     self.work_frame | self.provider_work,
                     build_local=receipt.work_context.surface_id == "build",
                     format_version=format_version, execution=turn.graph_context_execution)
+            if ((direct_dialogue or self._resumed_writer is not None)
+                    and self.provider_work == {"requested_work": "discuss", "dialogue_reference": []}):
+                from .world_experiment import creative_scope
+                from application_state.agent_conversation.creative_recall import bind as bind_recall
+                selection = bind_recall(turn, execution, creative_scope(adapter), self._resumed_writer)
+                if selection:
+                    self.creative_recall, self.provider_work["creative_reference"] = selection
             if direct_dialogue and self.provider_work.get("dialogue_reference"):
                 from .world_experiment import creative_scope
                 from application_state.agent_conversation.creative_writer import answer_format
@@ -841,6 +850,11 @@ class PlanJevWriter:
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
             from .world_experiment import writer_prompt
             prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
+            if self.creative_recall is not None:
+                from application_state.agent_conversation.creative_recall import GUIDANCE as recall_guidance
+                from application_state.agent_conversation.response_prompt import ResponsePrompt, ResponsePromptComponent
+                prompt = ResponsePrompt((*prompt.components, ResponsePromptComponent(
+                    "creative_reference", "1", recall_guidance)))
             # A first answer can choose a source instead of writing prose.
             # Only a writer with no remaining tool choice may see the preference.
             if receipt.work_context.surface_id == "world" and not self._first_offer:
@@ -1068,7 +1082,7 @@ class PlanJevWriter:
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
             if getattr(self, "provider_work", None) and (
-                self.creative_direction is not None or self.provider_work.get("completed_sessions")
+                self.creative_recall is not None or self.creative_direction is not None or self.provider_work.get("completed_sessions")
                 or a.request.world_question and self.provider_work.get("saved_statblocks")
             ):
                 check = getattr(a, "authorize_saved_context", None)
@@ -1077,7 +1091,8 @@ class PlanJevWriter:
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
-                        creative_direction=self.creative_direction, prompt_components=self.prompt_components,
+                        creative_direction=self.creative_direction, creative_recall=self.creative_recall,
+                        prompt_components=self.prompt_components,
                         composed_build_work=self._composed_build_work, prior_empty_wording=self.prior_empty_wording,
                         compact_plan_editor_prose=self.compact_plan_editor_prose,
                         compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,

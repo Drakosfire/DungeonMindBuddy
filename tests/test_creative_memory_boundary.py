@@ -4,6 +4,8 @@ import asyncio
 import json
 from uuid import uuid4
 
+import pytest
+
 from application_state.agent_conversation.types import ConversationCommand, ReopenCommand
 from application_state.world_catalog.service import create_world
 from apps.live_control_server.services import pi_world_loop
@@ -79,3 +81,87 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert other != original and not fresh
     reopened, restored = send(probe, "The market opens.", "workspace", original)
     assert reopened == original and restored == exchanges
+
+
+@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie"])
+def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
+    """The only prior material sent is the current GM choice at the final writer."""
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    create_world(name="Managed")
+    profile = dict(version="world_experiment_v1", creative_decisions=True)
+    offer = "Give me two decorations for the harbor festival."
+    initial = dict(adopted="singing lantern", rejected=["bronze kite"], unresolved=["maker"])
+    revised = dict(initial, adopted="humming lantern")
+    question = "At the harbor festival, suggest a complication."
+
+    def send(message, reply, *, change=None, fresh=False, expected=None, start=False):
+        pi_world_loop._shutdown()
+        def answer(body, response):
+            if change:
+                operation, choice = change
+                response["creative_decision"] = dict(operation=operation, offer_exchange=0, choice=choice)
+            return response
+
+        def inspect(service, world, capture_pointer, post, wire, decisions, **_):
+            if fresh or start:
+                pointer = service.get_world_pointer(world)
+                service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
+                    expected_pointer_revision=pointer.revision,
+                    expected_active_conversation_id=pointer.active_conversation_id))
+            if fresh and case == "delete":
+                from application_state.agent_conversation.types import ConversationDeleteCommand
+                pointer = service.get_world_pointer(world)
+                service.delete_conversation(ConversationDeleteCommand(world_id=world, command_id=uuid4(),
+                    expected_pointer_revision=pointer.revision,
+                    expected_active_conversation_id=pointer.active_conversation_id,
+                    conversation_id=original))
+            result = asyncio.run(post(stream=True, overrides=dict(conversation_baseline=capture_pointer())))
+            assert result.status_code == 200, result.text[-400:]
+            current = service.get_world_pointer(world).active_conversation_id
+            rows = service.list_turns(world, current)
+            assert rows[-1].assistant_text == reply, result.text[-400:]
+            if fresh:
+                assert len(rows) == 1 and len(decisions.provider_requests) == 2
+                for item in decisions.provider_requests:
+                    assert offer not in item.content.decode() and b"lantern" not in item.content
+                writer, = wire.calls
+                payload = json.loads(writer.content)
+                assert offer not in str(payload) and "singing lantern" not in str(payload)
+                work = json.loads(payload["input"][0]["content"])
+                assert work["dialogue_reference"] == []
+                assert work.get("creative_reference") == (dict(kind="gm_creative_choice", **expected) if expected else None)
+                assert ("creative_reference" in payload["instructions"]) == bool(expected)
+                assert not payload["tools"]
+                if expected:
+                    from application_state.agent_conversation import creative_recall
+                    from application_state.errors import ApplicationStateConflictError
+                    import psycopg
+                    with psycopg.connect(application_state_dsn) as conn:
+                        pin, _ = creative_recall.select(conn, rows[-1])
+                        with pytest.raises(ApplicationStateConflictError):
+                            creative_recall.verify(conn, rows[-1], pin.model_copy(
+                                update={"reference_sha256": "0"*64}))
+                if expected is None:
+                    assert "lantern" not in str(payload)
+            return current
+
+        with monkeypatch.context() as patch:
+            return _world_discussion(application_state_dsn, patch, tmp_path, "workspace" if fresh else "build",
+                "direct", request, retry_probe=inspect, message_override=message,
+                experiment=(profile, [], None), creative_answer=answer,
+                writer_segments=[dict(kind="discussion", text=reply)])
+
+    original = send(offer, "A bronze kite or a singing lantern.")
+    send("Keep the second, drop the kite, leave the maker open.", "Agreed.", change=("adopt", initial))
+    send("Make it hum instead.", "It hums.", change=("correct", revised))
+    if case == "withdraw":
+        send("Drop the idea.", "Done.", change=("withdraw", None))
+    if case == "disabled":
+        profile.pop("creative_decisions")
+    if case == "tie":
+        send(offer, "An urn or a bell.", start=True)
+        send("Keep the bell.", "Agreed.", change=("adopt", dict(adopted="bell", rejected=[], unresolved=[])))
+    if case == "unrelated":
+        question = "Create a desert encounter."
+    send(question, "A crowd gathers.", fresh=True, expected=revised if case=="correct" else None)
