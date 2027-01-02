@@ -118,6 +118,19 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       {roles.length>0 && <small>{roles.join(" / ")}</small>}
     </span>;
   }
+  function previews(s:Chapter,members:string[],highlights:string[],pinned:string[],last?:string){
+    const fixed=new Set(pinned);
+    if(last)fixed.add(last);
+    const available=members.filter(id=>!fixed.has(id) && (s.positions[id].development || highlights.includes(id)));
+    // Retain the closing cue when there is no pinned outcome. Add earlier context in reading order.
+    const closing=!fixed.size ? available.at(-1) : undefined;
+    const extra=fixed.size<2 ? available[0] : undefined;
+    return members.map(id=>{
+      if(fixed.has(id))return <span key={id} className="story-preview">{id===last && <strong>Last in group · </strong>}{names.get(id)}</span>;
+      if(id===closing || id===extra)return <Fragment key={id}>{developmentPreview(id)}</Fragment>;
+      return null;
+    });
+  }
   function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
     const actors=participants([...g.actions,...g.members]);
@@ -128,7 +141,6 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
     // Extraction order can end on an attempt or an unresolved cliffhanger.
     const last=g.activity==="combat" ? g.members.at(-1) : undefined;
-    const cue=!last && !pinned.length ? g.members.filter(id=>s.positions[id].development).at(-1) : undefined;
     const more=g.highlights.filter(id=>!pinned.includes(id));
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
@@ -136,9 +148,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
-        {cue && developmentPreview(cue)}
-        {pinned.filter(id=>id!==last).map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
-        {last && <span className="story-preview"><strong>Last in group · </strong>{names.get(last)}</span>}
+        {previews(s,g.members,g.highlights,pinned,last)}
       </summary>
       <small>Grouped by {g.reason} · {labels.join(" / ")}</small>
       {edits.enabled && <SceneEditor key={JSON.stringify([g.title,g.activity])} section={g}
@@ -148,7 +158,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       {links.map(l=><button key={l.id} onClick={()=>go(l.id)}>History · {names.get(l.id)}</button>)}
     </details>
     {more.length>0 && <details className="story-developments">
-      <summary>{count(more.length,"more highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
+      <summary>Inspect {count(more.length,"highlight")} · {unique(more.map(id=>claims.get(id)?.modality??"")).slice(0,3).join(" / ")}</summary>
       <ol>{more.map(id=><li key={id}>
         <small>{unique([claims.get(id)?.standing??"",claims.get(id)?.modality??"",claims.get(id)?.predicate??""]).join(" · ")}</small>
         <p>{names.get(id)}</p>
@@ -176,13 +186,13 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       const children=sections.slice(i,i+parent.children.length);
       i+=children.length-1;
       const members=children.flatMap(child=>child.members);
-      const preview=children.flatMap(child=>child.highlights).at(-1);
+      const highlights=children.flatMap(child=>child.highlights);
       result.push(<details className="story-series" key={parent.id} open={members.includes(target)||undefined}>
         <summary>
           <span className="story-tag">Related passages</span> <b>{parent.label}</b>
           <small>{count(members.length,"event")} · {count(children.length,"group")}</small>
           <span>{unique(children.map(child=>child.activity)).join(" · ")}</span>
-          {preview && <span className="story-preview">{names.get(preview)}</span>}
+          {previews(s,members,highlights,highlights.slice(-1))}
         </summary>
         <small>Consecutive entries share a scene label. Each group keeps its own evidence.</small>
         {children.map(child=>segment(s,child))}
