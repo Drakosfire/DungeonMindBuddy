@@ -790,6 +790,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   sourceEditingRef.current = sourceEditing;
   const [tourPlanSave,setTourPlanSave]=useState<TourPlanSave|null>(null);
   const [savedBasis, setSavedBasis] = useState<WorldPlanCardBasis>({ status: "unavailable" });
+  const savingCueSceneRef = useRef<string | null>(null);
   const [createUncertain, setCreateUncertain] = useState(initialLocalDraft?.create_uncertain ?? false);
   const [uncertainCreateDraft, setUncertainCreateDraft] = useState(localDraft?.uncertain_create_draft ?? null);
   const [serverDraft, setServerDraft] = useState<WorldOwnedPlanSnapshotV2 | null>(null);
@@ -1786,6 +1787,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     let submittedTitle = adventureTitle(titleRef.current);
     let submittedMarkdown = markdownRef.current;
     let submittedGeneration = editGenerationRef.current;
+    savingCueSceneRef.current = cueSourceRevision === null ? null : cardScopeKey;
     savingRef.current = true;
     setSaving(true);
     setAutoSavePaused(false);
@@ -2211,6 +2213,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         setError(reason instanceof Error ? reason.message : "Plan could not be saved.");
       }
     } finally {
+      savingCueSceneRef.current = null;
       savingRef.current = false;
       if (isCurrent()) setSaving(false);
     }
@@ -3180,6 +3183,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   }, [currentCardProjection, savedBasis]);
   const savedTargetKeys = useMemo(() => savedCardProjection
     ? worldPlanCardTargetKeys(savedCardProjection) : null, [savedCardProjection]);
+  const cueSourceRevision = savedBasis.status === "verified" && navigationSceneId !== null
+    && savedTargetKeys?.has(worldPlanCardTargetKey({kind: "scene", id: navigationSceneId})) ? savedBasis.revision : null;
+  const keepSavingCueScene = saving && savingCueSceneRef.current === cardScopeKey;
   const selectableTargetKeys = useMemo(() => savedTargetKeys
     ? new Set([...editableTargetKeys].filter(key => savedTargetKeys.has(key)))
     : new Set<string>(), [editableTargetKeys, savedTargetKeys]);
@@ -3984,9 +3990,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
             ) : undefined} />
           ))}
           {status === "ready" && !sourceEditing && worldId && documentId && navigationSceneId &&
-            savedBasis.status === "verified" && savedTargetKeys?.has(worldPlanCardTargetKey({kind: "scene", id: navigationSceneId})) &&
+            (cueSourceRevision !== null || keepSavingCueScene) &&
             <SceneLooseEndPins worldId={worldId} surface="prep" workId={documentId} sceneId={navigationSceneId}
-              sourceRevision={savedBasis.revision} />}
+              sourceRevision={cueSourceRevision} />}
           </div>
           </div>
         </div>
