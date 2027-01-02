@@ -14,8 +14,7 @@ from .revision_destination import NativePageBasis, RevisionReaders
 @dataclass(frozen=True)
 class Grounding:
     scope: Scope
-    turn: UUID
-    pages: tuple[tuple[str, NativePageBasis], ...]
+    readers: RevisionReaders
 
 
 def _catalogs(execution, world):
@@ -59,11 +58,14 @@ def _catalogs(execution, world):
     return tuple(r.catalog for r in reads)
 
 
-def resolve(scope: Scope, turn: UUID, execution, readers: RevisionReaders) -> Grounding | None:
-    """Resolve outside the App write transaction. Do not search by content."""
+def current(conn, scope: Scope, execution, access: Grounding | None) -> bool:
+    """Reopen the exact catalogs. Never accept caller-provided page matches."""
+    if access is None or access.scope != scope:
+        return False
+    readers = access.readers
     catalogs = _catalogs(execution, scope.world)
     if not catalogs or not readers.may_search_pages(scope.world):
-        return None
+        return False
     pages = []
     for catalog in catalogs:
         try:
@@ -71,23 +73,10 @@ def resolve(scope: Scope, turn: UUID, execution, readers: RevisionReaders) -> Gr
             if (not isinstance(page, NativePageBasis)
                     or page.content_sha256 != catalog.source.revision.content_sha256
                     or str(UUID(page.document_id)) != page.document_id):
-                return None
+                return False
         except ValueError:
-            return None
-        pages.append((catalog.catalog_sha256, page))
-    return Grounding(scope, turn, tuple(pages))
-
-
-def current(conn, scope, turn, execution, proof: Grounding | None):
-    if proof is None or proof.scope != scope or proof.turn != turn or not proof.pages:
-        return False
-    catalogs = _catalogs(execution, scope.world)
-    if tuple(c.catalog_sha256 for c in catalogs) != tuple(key for key, _ in proof.pages):
-        return False
-    pages = [page for _, page in proof.pages]
-    if any(page.content_sha256 != catalog.source.revision.content_sha256
-           for page, catalog in zip(pages, catalogs, strict=True)):
-        return False
+            return False
+        pages.append(page)
     return conn.execute(
         """
         SELECT 1

@@ -2,7 +2,6 @@
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
-from uuid import uuid4
 
 import psycopg
 import pytest
@@ -45,43 +44,42 @@ def test_grounded_creative_offer(second, application_state_dsn, monkeypatch, tmp
         row, = service.list_turns(world, service.get_world_pointer(world).active_conversation_id)
         _, prior, _ = prior_base(row)
         execution = prior.graph_context_execution
-        proof = grounding.resolve(scope, row.turn_id, execution, revision_readers(GM))
-        assert proof and len(proof.pages) == len(pages)
-        assert proof.pages[0][1].document_id == str(page.document_id)
-        assert grounding.resolve(scope, row.turn_id, execution,
-                                 revision_readers(SimpleNamespace(role="player"))) is None
-        assert grounding.resolve(scope, row.turn_id, execution,
-                                 revision_readers(SimpleNamespace(role="gm", managed_world_id="other"))) is None
+        access = grounding.Grounding(scope, revision_readers(GM))
+        assert len(grounding._catalogs(execution, world)) == len(pages)
+        with psycopg.connect(application_state_dsn) as conn:
+            for principal in (SimpleNamespace(role="player"), SimpleNamespace(role="gm", managed_world_id="other")):
+                assert not grounding.current(conn, scope, execution, replace(access, readers=revision_readers(principal)))
         from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
         writer = next(e for e in reversed(execution.events) if type(e) is NativeWriterAuthorizedV1)
         for invalid in (dict(included_assertion_ids=("other",)), dict(native_read_event_ids=()),
                         dict(discussion_saved="unavailable")):
             changed = tuple(e.model_copy(update=invalid) if e is writer else e for e in execution.events)
             mixed = execution.model_copy(update={"events": changed})
-            assert grounding.resolve(scope, row.turn_id, mixed, revision_readers(GM)) is None
+            assert not grounding.current(None, scope, mixed, access)
+        duplicate = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Copy",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, duplicate.document_id, pages[0][1])
         with psycopg.connect(application_state_dsn) as conn:
             assert authorized_pair(conn, scope, row) is None
-            if second:
-                substituted = replace(proof, pages=((proof.pages[0][0], proof.pages[1][1]), proof.pages[1]))
-                assert not grounding.current(conn, scope, row.turn_id, execution, substituted)
-            altered = replace(proof, pages=(("0" * 64, proof.pages[0][1]),))
-            assert not grounding.current(conn, scope, row.turn_id, execution, altered)
             with conn.transaction(force_rollback=True):
                 conn.execute("UPDATE content.page_metadata SET visibility_state='player_safe' WHERE work_object_id=%s",
                              (page.document_id,))
-                assert authorized_pair(conn, scope, row, grounding=proof) is None
-            assert authorized_pair(conn, scope, row, grounding=proof)
-            assert not grounding.current(conn, scope, uuid4(), execution, proof)
-            assert not grounding.current(conn, scope.model_copy(update={"actor":"b"*64}), row.turn_id, execution, proof)
-            assert not grounding.current(conn, scope.model_copy(update={"world":"other"}), row.turn_id, execution, proof)
+                assert authorized_pair(conn, scope, row, grounding=access) is None
+            assert authorized_pair(conn, scope, row, grounding=access)
+            assert not grounding.current(conn, scope.model_copy(update={"actor":"b"*64}), execution, access)
+            assert not grounding.current(conn, scope.model_copy(update={"world":"other"}), execution, access)
+        with psycopg.connect(application_state_dsn) as conn, conn.transaction(force_rollback=True):
+            conn.execute("UPDATE content.work_object SET object_revision=object_revision+1 WHERE work_object_id=%s",
+                         (page.document_id,))
+            assert authorized_pair(conn, scope, row, grounding=access) is None
         member = grounding._catalogs(execution, world)[0].source
         source_lane.repo.withdraw_native_source(space_id=source_lane.bound.native_world_id,
             source_artifact_id=member.artifact.source_artifact_id,
             source_revision_id=member.revision.source_revision_id)
-        assert grounding.resolve(scope, row.turn_id, execution, revision_readers(GM)) is None
-        save_page(tmp_path, page.document_id, "Changed after the grant.")
+
         with psycopg.connect(application_state_dsn) as conn:
-            assert authorized_pair(conn, scope, row, grounding=proof) is None
+            assert authorized_pair(conn, scope, row, grounding=access) is None
 
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "native_pages", request,
         native_pages=pages, first_read="read", review_move="read_source" if second else "finish", retry_probe=inspect,

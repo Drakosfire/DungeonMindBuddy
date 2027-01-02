@@ -31,7 +31,7 @@ def authorized_pair(conn, scope, turn, *, grounding=None):
         or card is not None
         or not isinstance(execution, SurfaceNativeExecutionV1)
         or type(execution.policy.action) is not NativeWorldActionV1
-        or not (direct_selection(execution) or current(conn, scope, envelope.turn_id, execution, grounding))
+        or not (direct_selection(execution) or current(conn, scope, execution, grounding))
     ):
         return None
     intent = execution.policy.action.intent
