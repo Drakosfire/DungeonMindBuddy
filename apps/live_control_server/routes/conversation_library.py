@@ -546,10 +546,15 @@ def _creative_owner(request: Request, world_id: str):
     verified = _verified_world_id(world)
     if verified != world:
         raise HTTPException(403, detail="World scope changed")
-    return decision_scope(world, actor_key(principal.subject), hosted=principal.auth_method == "hosted_owner")
+    from application_state.agent_conversation.creative_grounding import Grounding
+    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+
+    scope = decision_scope(world, actor_key(principal.subject), hosted=principal.auth_method == "hosted_owner")
+    return Grounding(scope, revision_readers(principal))
 
 
-def _creative_library(request, world, owner, change=None):
+def _creative_library(request, world, access, change=None):
+    owner = access.scope
     from application_state.agent_conversation.creative_capture import authorized_pair
     from application_state.agent_conversation.creative_library import entries
     from application_state.agent_conversation.creative_management import apply
@@ -557,7 +562,7 @@ def _creative_library(request, world, owner, change=None):
 
     with checked_unit_of_work() as conn:
         def authorize(scope, row):
-            return authorized_pair(conn, scope, row)
+            return authorized_pair(conn, scope, row, grounding=access)
 
         if change is not None:
             adoption, edit = change
@@ -566,7 +571,7 @@ def _creative_library(request, world, owner, change=None):
             except ValueError as exc:
                 raise HTTPException(409, detail="This choice changed or is unavailable. Refresh your choices.") from exc
         items = entries(conn, owner, authorize)
-        if owner != _creative_owner(request, world):
+        if owner != _creative_owner(request, world).scope:
             raise HTTPException(403, detail="Decision access changed")
         return JSONResponse({"choices": [item.model_dump(mode="json") for item in items]},
                             headers={"Cache-Control": "private, no-store"})

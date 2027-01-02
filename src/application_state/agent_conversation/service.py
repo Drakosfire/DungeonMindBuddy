@@ -2889,7 +2889,7 @@ class AgentConversationService:
         plan_authoring_reservation=None,
         prepared_decision_json=None,
         graph_reference_decision=None,
-        native_writer_proof=None,
+        native_writer_proof=None, creative_access=None,
         build_suggestion_access=None,
         anchored_reference_access=None,
         opening_authorization=None,
@@ -3084,7 +3084,7 @@ class AgentConversationService:
                     prospective,fresh,rules_record = admit_native_writer_input_locked(conn,turn,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
                         prepared_request_json=native_writer_proof["prepared_request_json"],
-                        work_proof=native_writer_proof["work_proof"], admitted_prefix=execution,
+                        work_proof=native_writer_proof["work_proof"], admitted_prefix=execution, creative_access=creative_access,
                         owned_prefix=self._owns_native_writer_prefix(turn, anchored_reference_access))
                 except (ValueError,KeyError,TypeError,AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
@@ -3713,7 +3713,7 @@ class AgentConversationService:
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
             prepared_request_json, work_proof, authoring_reservation=None,
-            anchored_reference_access=None, build_suggestion_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
+            anchored_reference_access=None, build_suggestion_access=None, creative_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
         """Return the shared writer and its Rules input after atomic admission commits."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
@@ -3722,6 +3722,7 @@ class AgentConversationService:
             event=authorization, duplicate_key='provider_attempt_id',
             plan_authoring_reservation=authoring_reservation, anchored_reference_access=anchored_reference_access,
             build_suggestion_access=build_suggestion_access,
+            creative_access=creative_access,
             native_writer_proof=dict(prepared_request_json=prepared_request_json,work_proof=work_proof,
                 expected_rules_revision=expected_rules_revision))
         from .native_execution import NativeBuildWriterAuthorizedV2

@@ -67,6 +67,11 @@ def test_grounded_creative_offer(second, application_state_dsn, monkeypatch, tmp
                              (page.document_id,))
                 assert authorized_pair(conn, scope, row, grounding=access) is None
             assert authorized_pair(conn, scope, row, grounding=access)
+            assert authorized_pair(conn, scope, row, grounding=replace(access, lock_pages=True))
+            for table in ("work_object", "page_metadata"):
+                with psycopg.connect(application_state_dsn) as other, pytest.raises(psycopg.errors.LockNotAvailable):
+                    other.execute(f"SELECT 1 FROM content.{table} WHERE work_object_id=%s FOR UPDATE NOWAIT",
+                                  (page.document_id,))
             assert not grounding.current(conn, scope.model_copy(update={"actor":"b"*64}), execution, access)
             assert not grounding.current(conn, scope.model_copy(update={"world":"other"}), execution, access)
         with psycopg.connect(application_state_dsn) as conn, conn.transaction(force_rollback=True):

@@ -179,6 +179,20 @@ def review_limits(trace):
     return profile.review if profile and profile.review else ReviewLimits()
 
 
+def creative_access(adapter):
+    scope = creative_scope(adapter)
+    if scope is None:
+        return None
+    from application_state.agent_conversation.creative_grounding import Grounding
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from .native_statement_clause_reads import revision_readers
+
+    principal = adapter.native_principal
+    if principal is None or actor_key(principal.subject) != scope.actor:
+        return None
+    return Grounding(scope, revision_readers(principal))
+
+
 def creative_scope(adapter):
     """One local GM fixture. Never infer campaign or audience from the prompt."""
     run = getattr(getattr(adapter, "trace", None), "world_experiment", None)

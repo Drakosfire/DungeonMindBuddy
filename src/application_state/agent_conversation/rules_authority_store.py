@@ -480,7 +480,7 @@ def _verify_focused_recap(conn, world_id, excerpt):
 
 def admit_native_writer_input_locked(conn, turn, authorization, *,
                                       expected_revision, prepared_request_json, work_proof, admitted_prefix=None,
-                                      owned_prefix=False):
+                                      owned_prefix=False, creative_access=None):
     """Join and seal existing generic Rules events in the caller's Turn UOW.
 
     This grants no independent SDK dispatch. The service commits the shared
@@ -495,7 +495,7 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
     replay = bool(stored) and (stored[-1] == authorization or authorization.prior_empty_wording is None)
     if authorization.creative_recall is not None:
         from .creative_recall import verify as verify_recall
-        verify_recall(conn, turn, authorization.creative_recall)
+        verify_recall(conn, turn, authorization.creative_recall, access=creative_access)
     if authorization.creative_direction is not None:
         from .direction_binding import verify
         verify(conn, turn.world_id, prior, authorization.creative_direction, prepared_request_json, replay=replay)

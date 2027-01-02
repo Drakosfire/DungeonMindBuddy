@@ -7,6 +7,8 @@ a citation label nor a retained passage grants access.
 from dataclasses import dataclass
 from uuid import UUID
 
+from psycopg import OperationalError
+
 from .creative_decisions import Scope
 from .revision_destination import NativePageBasis, RevisionReaders
 
@@ -15,6 +17,7 @@ from .revision_destination import NativePageBasis, RevisionReaders
 class Grounding:
     scope: Scope
     readers: RevisionReaders
+    lock_pages: bool = False
 
 
 def _catalogs(execution, world):
@@ -74,10 +77,10 @@ def current(conn, scope: Scope, execution, access: Grounding | None) -> bool:
                     or page.content_sha256 != catalog.source.revision.content_sha256
                     or str(UUID(page.document_id)) != page.document_id):
                 return False
-        except ValueError:
+        except (OperationalError, PermissionError, ValueError):
             return False
         pages.append(page)
-    return conn.execute(
+    rows = conn.execute(
         """
         SELECT 1
         FROM unnest(%s::uuid[], %s::bigint[], %s::text[]) AS pin(work_object_id, rev, digest)
@@ -90,8 +93,9 @@ def current(conn, scope: Scope, execution, access: Grounding | None) -> bool:
           AND p.document_class='lore' AND p.visibility_state='internal'
           AND p.recap_campaign_id IS NULL AND p.recap_session IS NULL
           AND w.object_revision=pin.rev AND r.content_sha256=pin.digest
-        HAVING count(*)=%s
-        """,
+        ORDER BY w.work_object_id
+        """ + (" FOR SHARE OF w, p" if access.lock_pages else ""),
         ([UUID(p.document_id) for p in pages], [p.registry_revision for p in pages],
-         [p.content_sha256 for p in pages], scope.world, len(pages)),
-    ).fetchone() is not None
+         [p.content_sha256 for p in pages], scope.world),
+    ).fetchall()
+    return len(rows) == len(pages)

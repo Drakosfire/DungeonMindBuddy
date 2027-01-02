@@ -345,6 +345,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
     from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
 
+    from .world_experiment import creative_access
     anchored_access = ({'anchored_reference_access': adapter.build_intent_access}
                        if anchored_reference_terminal(adapter._broker_execution()) is not None else {})
     turn, fresh, committed_rules = adapter.fence.append(
@@ -352,6 +353,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **anchored_access,
+        **({"creative_access": creative_access(adapter)} if creative_recall else {}),
         **({"build_suggestion_access": adapter.authorize_saved_context} if event.build_suggestion else {}),
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
             if rules.authoring is not None else {}))
@@ -705,7 +707,9 @@ class PlanJevWriter:
                     and direct_work(self.provider_work, turn.graph_context_execution)):
                 from .world_experiment import creative_scope
                 from application_state.agent_conversation.creative_recall import bind as bind_recall
-                selection = bind_recall(turn, execution, creative_scope(adapter), self._resumed_writer)
+                from .world_experiment import creative_access
+                selection = bind_recall(turn, execution, creative_scope(adapter), self._resumed_writer,
+                                        access=creative_access(adapter))
                 if selection:
                     self.creative_recall, self.provider_work["creative_reference"] = selection
             if direct_dialogue and self.provider_work.get("dialogue_reference"):
@@ -1209,6 +1213,9 @@ class PlanJevWriter:
         authority = ({'authorize_current_access': adapter.pending_build_access, 'resume_unstarted': True} if pending
                      else {'anchored_reference_access': adapter.build_intent_access}
                      if anchored_reference_terminal(execution) is not None else {})
+        if getattr(event, "creative_recall", None) is not None:
+            from .world_experiment import creative_access
+            authority["creative_access"] = creative_access(adapter)
         if getattr(event, "build_suggestion", None) is not None:
             authority["build_suggestion_access"] = adapter.authorize_saved_context
         if getattr(event, "adventure", None) is not None:
