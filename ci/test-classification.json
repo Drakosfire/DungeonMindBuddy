@@ -852,6 +852,7 @@
       "tests/application_state/test_adventure_placement.py",
       "tests/application_state/test_build_placement.py",
       "tests/application_state/test_plan_work_object_postgres.py",
+      "tests/application_state/test_retained_graph_display.py",
       "tests/application_state/test_runbook_work_object_postgres.py",
       "tests/application_state/test_saved_citation_preview.py",
       "tests/application_state/test_session_evidence_consumers.py",
