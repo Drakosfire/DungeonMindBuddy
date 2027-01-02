@@ -1,3 +1,4 @@
+import {readFailure} from "./graphReadFailure";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {sameInspectionPin,type NativeGraphEntity} from "../api/nativeGraphInspection";
 import {GraphNodeViewer} from "../graphLens/GraphNodeViewer";
@@ -13,24 +14,26 @@ type Props={api:NativeGraphDemoApi;world:string;title:string;scope:string};
 
 export function DirectSessions({api,world,title,scope}:Props){
   const [attempt,retry]=useState(0);
-  const [reply,setReply]=useState<{api:NativeGraphDemoApi;data:Read|null}>();
+  const [reply,setReply]=useState<{api:NativeGraphDemoApi;data:Read|null;failure?:string}>();
   const [focus,inspect]=useState<string|null>(null);
   const data=reply?.api===api ? reply.data : undefined;
   useEffect(()=>{
     const controller=new AbortController();
     inspect(null);
     setReply(undefined);
-    const finish=(data:Read|null)=>{
-      if(!controller.signal.aborted)setReply({api,data});
+    const finish=(data:Read|null,failure?:string)=>{
+      if(!controller.signal.aborted)setReply({api,data,failure});
     };
-    void api.readSessions!(controller.signal).then(finish,()=>finish(null));
+    void api.readSessions!(controller.signal).then(finish,error=>finish(null,readFailure(error)));
     return ()=>controller.abort();
   },[api,attempt]);
   const graph=useMemo(()=>({nodes:Array.from(data?.labels??[],([id,name])=>({id,name}))}),[data]);
   return <main className="buddy-paths direct-sessions">
     <header><h2>Sessions · {title}</h2><a href={"/graph?world="+encodeURIComponent(world)}>Open graph</a></header>
     {data===undefined?<p role="status">Loading sessions…</p>:!data?<div role="alert">
-      Sessions could not be opened for this World. <button onClick={()=>retry(n=>n+1)}>Retry</button>
+      {reply?.failure==="access" ? "Check your sign-in and access to this World." :
+        reply?.failure==="interrupted" ? <>The session list could not finish loading. <button onClick={()=>retry(n=>n+1)}>Retry</button></> :
+        "Sessions could not be verified for this World. Refresh the page."}
     </div>:<>
       <Story scope={scope} paths={data.paths} graph={graph} initial={null} inspect={inspect}/>
       {focus && data.labels.has(focus) && <Evidence key={focus} api={api} data={data} id={focus} close={()=>inspect(null)}/>}

@@ -2,7 +2,8 @@ import { handoffPhrase } from "./handoff";
 import { WorldDirectory } from "./WorldDirectory";
 import { Story } from "./Story";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi } from "./nativeGraphDemoApi";
+import { readFailure } from "./graphReadFailure";
+import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 import type { Paths } from "./graphPaths";
 import "./GraphPaths.css";
 
@@ -26,15 +27,6 @@ export function GraphPaths({ graph, read, initial, inspect, directoryOpen, story
       onClick={() => setOpen(true)}>Explore connections</button>
     {(open || storyOpen || directoryOpen) && <Connections directoryOpen={directoryOpen} scope={scope} storyOpen={storyOpen} graph={graph} read={read} initial={initial} inspect={inspect} dismiss={() => {setOpen(false);closeStory?.();}} />}
   </>;
-}
-
-function readFailure(error:unknown){
-  if(error instanceof NativeGraphDemoApiError){
-    if(error.status===401||error.status===403)return "access";
-    if(error.code==="invalid_managed_world_response")return "refresh";
-    if([502,503,504].includes(error.status))return "interrupted";
-  }
-  return error instanceof TypeError?"interrupted":"refresh";
 }
 
 function Connections({ graph, read, initial, inspect, dismiss, directoryOpen, storyOpen, scope }: Props & {dismiss(): void}) {

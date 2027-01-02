@@ -463,3 +463,21 @@ it("opens a direct session without reading the canvas and rejects newer inspecti
     else Reflect.deleteProperty(HTMLDialogElement.prototype,"showModal");
   }
 });
+
+it("only offers manual Sessions retry after interruption",async()=>{
+  const {DirectSessions}=await import("./DirectSessions");
+  const {NativeGraphDemoApiError}=await import("./nativeGraphDemoApi");
+  for(const [status,code,message] of [[403,"denied","sign-in"],[502,"invalid_managed_world_response","verified"],[504,"gateway","finish loading"]] as const){
+    const readSessions=vi.fn().mockRejectedValue(new NativeGraphDemoApiError("private",code,status));
+    const view=render(<DirectSessions api={{readSessions} as unknown as import("./nativeGraphDemoApi").NativeGraphDemoApi}
+      world="w" title="Test" scope="owner"/>);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("private");
+    if(status===504){
+      fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+      await screen.findByRole("alert");
+      expect(readSessions).toHaveBeenCalledTimes(2);
+    }else expect(screen.queryByRole("button",{name:"Retry"})).toBeNull();
+    view.unmount();
+  }
+});
