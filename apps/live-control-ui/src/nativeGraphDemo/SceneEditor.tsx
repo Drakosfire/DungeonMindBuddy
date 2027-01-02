@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {choices,replay,revise,type Change,type Section} from "./storyEdits";
+import {protect,choices,replay,revise,type Change,type Section} from "./storyEdits";
 import type {Chapter} from "./graphPaths";
 
 function read(key:string){
@@ -24,7 +24,7 @@ export function useSceneEdits(chapter:Chapter|undefined,scope?:string){
         report({key,text:"Scene edits changed in another tab. Check the new grouping before editing."});
         return;
       }
-      const next=change?[...changes,change]:changes.slice(0,-1);
+      const next=protect(input,change?[...changes,change]:changes.slice(0,-1));
       if(next.length)localStorage.setItem(key,JSON.stringify(next));
       else localStorage.removeItem(key);
       report({key,text:change?"Scene edit saved in this browser.":"Last scene edit undone."});
