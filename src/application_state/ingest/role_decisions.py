@@ -7,7 +7,7 @@ history, never arbitrary client JSON. Supersession never overwrites a row.
 from dataclasses import asdict
 from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
-from graph_memory.extraction.corpus_reader.role_graph import locate, mention_sources
+from graph_memory.extraction.corpus_reader.role_graph import RoleEndpoints, locate
 from graph_memory.extraction.corpus_reader.identity import (
     SPAN_FIELDS,
     Decision,
@@ -49,10 +49,13 @@ def replay(conn, *, world, native_world, version, current, additions=(), endpoin
     binding = world, native_world, version
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
         lock_binding(cur, binding)
-        return replay_at_binding(cur, binding, current=current, additions=additions, endpoints=endpoints)
+        return replay_at_binding(
+            cur, binding, current=current, additions=additions,
+            endpoints=RoleEndpoints(tuple(endpoints)),
+        )
 
 
-def replay_at_binding(cur, binding, *, current, additions=(), endpoints=()):
+def replay_at_binding(cur, binding, *, current, endpoints: RoleEndpoints, additions=()):
     """Read from a checked snapshot. Additions require the binding write lock."""
     world = binding[0]
     current, additions = tuple(current), tuple(additions)
@@ -72,7 +75,7 @@ def replay_at_binding(cur, binding, *, current, additions=(), endpoints=()):
     history = {i: _decision(i, b) for i, b in cur}
     if any(d.occurrence.world != world for d in history.values()):
         raise ValueError("Foreign stored decision")
-    sources = mention_sources(endpoints)
+    sources = endpoints.mentions
     spans = {
         d.occurrence
         for d in (*history.values(), *additions)
