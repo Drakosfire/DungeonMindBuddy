@@ -239,7 +239,7 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
     ]}
     conn = Mock()
     first, second = Mock(), Mock()
-    first.fetchone.return_value = (execution, conversation, None, None)
+    first.fetchone.return_value = (execution, conversation, None, 2, 'completed', 'Question', 'Reply', None)
     second.fetchall.return_value = [(traces[0].model_dump(mode='json', by_alias=True), 1),
                                     (traces[1].model_dump(mode='json', by_alias=True), 2)]
     conn.execute.side_effect = [first, second]
@@ -247,7 +247,9 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
     monkeypatch.setattr(service, '_ready_dsn', lambda: 'test')
     monkeypatch.setattr(context_trace_store, 'native_assertion_steps', lambda *a, **kw: [])
     monkeypatch.setattr(context_trace_store, 'native_discovery_replay', lambda *a, **kw: None)
-    result = context_trace_store.TurnContextTraceStore().list_attempts(world_id='world', turn_id=turn)
+    result = context_trace_store.TurnContextTraceStore().list_attempts(
+        world_id='world', turn_id=turn, trace_owner=lambda: pytest.fail('ordinary trace needs no GM choice'),
+    )
     assert [(s.operation, s.selected_count) for s in result[0].effective_retrieval_selections] == [('select_candidates', 1)]
     assert [(s.operation, s.selected_count) for s in result[1].effective_retrieval_selections] == [('finish_retrieval', 0)]
 
