@@ -2,6 +2,7 @@
 import "./nativeGraphDemo/graphStartupTiming";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
+import { directOwnerGraphView } from "./chrome/appNavigation";
 import type { ManagedNativeGraphApiClient } from "./nativeGraphDemo/managedNativeGraphApi";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
@@ -25,12 +26,6 @@ const DirectConnections = deferredComponent(
 
 export type GraphClient = ManagedNativeGraphApiClient["api"];
 export const WarmWorldGraph = createContext<GraphClient | null>(null);
-
-export function directOwnerGraphView(params: URLSearchParams, worldId?: string | null) {
-  const view = params.get("view");
-  if (!worldId || params.get("world") !== worldId || params.get("node") || params.get("edge")) return null;
-  return view === "sessions" || view === "connections" ? view : null;
-}
 
 export function ManagedWorldGraph({ worldId, worldTitle, stateScopeId, openBuildHref, freshInitialRead = false }: {
   readonly worldId?: string;

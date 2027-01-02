@@ -1042,6 +1042,50 @@ describe("canonical local guest entry", () => {
     }
   });
 
+  it.each([
+    ["sessions", "Open sessions in World A", "Session", "combobox"],
+    ["connections", "Explore connections", "Find connections", "searchbox"],
+  ] as const)("opens %s and the canvas in the current document", async (view, link, control, role) => {
+    window.history.replaceState({}, "", "/?world=world-a");
+    const graphPath = "/api/live/native-graph-explorer/graph";
+    const sessionsPath = "/api/live/native-graph-explorer/sessions";
+    const backend = managedServerFetch({ authStatus: "authenticated" });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== sessionsPath) return backend(input, init);
+      expect(JSON.parse(String(init?.body))).toEqual({ managed_world_id: "world-a" });
+      return Promise.resolve(Response.json({
+        schema: "dmb_native_sessions_v1",
+        scope: { managed_world_id: "world-a", native_world_id: "native-world-a", binding_version: 1,
+          revision_id: "revision-world-a", scope_mode: "world", campaign_id: null },
+        claims: [], labels: {}, groups: [], related: [], narrative: { sessions: [], unplaced: 0 },
+      }));
+    });
+    const callsTo = (path: string) => fetchMock.mock.calls.filter(([input]) => String(input) === path);
+    const directQuery = "?world=world-a&view=" + view;
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("link", { name: link }));
+    expect(await screen.findByRole(role, { name: control, exact: true })).toBeInTheDocument();
+    expect(window.location.search).toBe(directQuery);
+    expect(callsTo(sessionsPath)).toHaveLength(1);
+    expect(callsTo(graphPath)).toHaveLength(0);
+
+    await user.click(screen.getByRole("link", { name: "Open graph", exact: true }));
+    expect(await screen.findByRole("region", { name: "Local World graph canvas" })).toBeInTheDocument();
+    expect(window.location.search).toBe("?world=world-a");
+    expect(callsTo(graphPath)).toHaveLength(1);
+
+    act(() => window.history.back());
+    expect(await screen.findByRole(role, { name: control, exact: true })).toBeInTheDocument();
+    expect(window.location.search).toBe(directQuery);
+
+    act(() => window.history.forward());
+    expect(await screen.findByRole("region", { name: "Local World graph canvas" })).toBeInTheDocument();
+    expect(window.location.search).toBe("?world=world-a");
+  });
+
   it("scopes Continue to the selected Home World and restores its saved destination on Back", async () => {
     window.history.replaceState({}, "", "/?world=world-a");
     const storageKey = "buddy:home-continuation:owner-a";
