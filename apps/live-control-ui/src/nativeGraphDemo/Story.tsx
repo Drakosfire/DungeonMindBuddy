@@ -103,6 +103,21 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
       return <button key={chapterKey(t)} onClick={()=>go(dest)}>Possible continuation · Session {t.session} · shared evidence</button>;
     });
   }
+  function developmentPreview(id:string){
+    const claim=claims.get(id)!;
+    const label=names.get(id);
+    const title=label && label!=="?" ? label : "See recorded details";
+    const included=new Set(title.toLowerCase().split(" · "));
+    const fields=unique([claim.standing??"",claim.modality??"",claim.uncertainty??""])
+      .filter(field=>!included.has(field.toLowerCase()));
+    const roles=claim.roles.map(([rid,role])=>role+" · "+names.get(rid));
+    if(claim.predicate && claim.predicate!=="?")roles.splice(claim.roles[0]?.[1]==="actor"?1:0,0,"predicate · "+claim.predicate);
+    return <span className="story-preview story-cue">
+      <strong>Recap cue · </strong>{title}
+      {fields.length>0 && <small>{fields.join(" · ")}</small>}
+      {roles.length>0 && <small>{roles.join(" / ")}</small>}
+    </span>;
+  }
   function segment(s:Chapter,g:Section){
     const labels=unique(g.members.map(id=>s.positions[id].scene));
     const actors=participants([...g.actions,...g.members]);
@@ -113,6 +128,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
     const pinned=g.members.filter(id=>id===preview || (decisions.length>1?id===decisions[0]:id===warning));
     // Extraction order can end on an attempt or an unresolved cliffhanger.
     const last=g.activity==="combat" ? g.members.at(-1) : undefined;
+    const cue=!last && !pinned.length ? g.members.filter(id=>s.positions[id].development).at(-1) : undefined;
     const more=g.highlights.filter(id=>!pinned.includes(id));
     const links=s.links.filter(l=>l.now.some(id=>g.members.includes(id)));
     return <Fragment key={g.id}><details className="story-segment" open={g.members.includes(target)||undefined}>
@@ -120,6 +136,7 @@ export function Story({graph,paths,initial,inspect,scope,changeFocus,initialPlac
         <span className="story-tag">{g.activity}</span> <b>{g.title||labels.slice(0,2).join(" / ")||"Unspecified scene"}</b>
         <small>{count(g.members.length,"event")}{g.actions.length>0 && " · "+count(g.actions.length,"attack cue")}{links.length>0 && " · "+count(links.length,"historical link")}</small>
         <span>{actors.slice(0,4).join(" · ")}{actors.length>4 && " +"+(actors.length-4)}</span>
+        {cue && developmentPreview(cue)}
         {pinned.filter(id=>id!==last).map(id=><span key={id} className="story-preview">{names.get(id)}</span>)}
         {last && <span className="story-preview"><strong>Last in group · </strong>{names.get(last)}</span>}
       </summary>
