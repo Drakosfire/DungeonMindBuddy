@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from functools import partial
 from gzip import compress
 from threading import Lock
 from hashlib import sha256
@@ -351,8 +352,11 @@ def graph_sessions(
 ):
     from ..services.native_graph_paths import read_sessions
 
-    result = _call(read_sessions, body, principal, service_guards_read=True)
-    return _graph_view_response(result, request)
+    read = partial(read_sessions, allow_preview=request.headers.getlist("x-buddy-connections-preview") == ["1"])
+    result = _call(read, body, principal, service_guards_read=True)
+    response = _graph_view_response(result, request)
+    response.headers.add_vary_header("X-Buddy-Connections-Preview")
+    return response
 
 
 @router.post("/graph")

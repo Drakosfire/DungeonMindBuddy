@@ -10722,3 +10722,95 @@ def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
     for values in [set(), {" "}, {"Scout", "Someone"}]:
         with pytest.raises(ValueError):
             _visible_labels(claims, {**labels, "actor":values}, ValueError())
+
+
+def test_graph_sessions_preview_is_exact_scoped_and_keeps_complete_cache(hosted, monkeypatch):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from apps.live_control_server.services import native_graph_paths as service
+
+    def endpoint(document, role):
+        return SimpleNamespace(endpoint=SimpleNamespace(
+            occurrence=SimpleNamespace(key=SimpleNamespace(document=document)), role_object=role,
+        ))
+
+    head = SimpleNamespace(revision_id="revision", source_epoch=1)
+    context = SimpleNamespace(head=head, database=None, projection="owner", domain=None, profile=None)
+    graph = SimpleNamespace(
+        claims={"older": (endpoint("older-document", "older-role"),),
+                "newer": (endpoint("newer-document", "newer-role"),)},
+        roles={"older-role": None, "newer-role": None},
+    )
+    cards = {
+        identifier: {"id": identifier, "kind": "event", "session": session,
+                     "roles": [(identifier + "-role", "actor", 0)]}
+        for identifier, session in (("older", 1), ("newer", 2))
+    }
+    support = ["current"]
+    roles = Mock(return_value=(graph, None, {}))
+    cursor = Mock()
+    cursor.fetchall.return_value = [("newer-document", 2), ("older-document", 1)]
+    db = Mock()
+    db.execute.return_value = cursor
+    monkeypatch.setattr(service, "unit_of_work", lambda: nullcontext(db))
+    monkeypatch.setattr(service, "_RECENT_CLAIM_LIMIT", 1)
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    monkeypatch.setattr(service.admission, "record_name_scope", lambda *_: context)
+    monkeypatch.setattr(service, "_support", lambda _: support[0])
+    monkeypatch.setattr(service, "_roles", roles)
+    monkeypatch.setattr(service, "_related", lambda *_: [])
+    monkeypatch.setattr(service, "_facets", lambda *_: None)
+    monkeypatch.setattr(service, "project_narrative", lambda *_: {"sessions": [], "unplaced": 2})
+    monkeypatch.setattr(service, "indexed_paths", lambda _graph, selected, **_kwargs: {
+        "claims": [cards[key].copy() for key in selected], "groups": [], "related": [],
+    })
+
+    def read(_database, *, query, request, authorize, **_kwargs):
+        assert authorize(None, query, request)
+        ids = sorted(query.root_subjects & cards.keys())
+        return SimpleNamespace(head=head, assertions=ids)
+
+    facts = Mock(side_effect=read)
+    monkeypatch.setattr(service, "read_visible_record_facts", facts)
+
+    def index(assertions, *, labels):
+        for identifier in assertions:
+            labels[identifier] = {identifier}
+            labels[identifier + "-role"] = {identifier + " witness"}
+        return assertions
+
+    monkeypatch.setattr(service, "admitted_index", index)
+    body = {"managed_world_id": "managed"}
+    headers = {"X-Buddy-Connections-Preview": "1"}
+    assert hosted.client.post("sessions", json=body, headers=headers, session="other-session").status_code == 403
+    facts.assert_not_called()
+
+    response = hosted.client.post("sessions", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    assert "x-buddy-connections-preview" in response.headers["vary"].lower()
+    preview = response.json()
+    assert preview["schema"] == "dmb_native_sessions_preview_v1"
+    assert [card["id"] for card in preview["claims"]] == ["newer"]
+    assert set(preview["labels"]) == {"newer", "newer-role"}
+    assert facts.call_args.kwargs["query"].root_subjects == {"newer", "newer-role"}
+
+    response = hosted.client.post("sessions", json=body)
+    assert response.status_code == 200, response.text
+    complete = response.json()
+    assert complete["schema"] == "dmb_native_sessions_v1"
+    assert [card["id"] for card in complete["claims"]] == ["newer", "older"]
+    assert preview["scope"] == complete["scope"] and preview["claims"] == complete["claims"][:1]
+    assert hosted.client.post("sessions", json=body, headers=headers).json() == complete
+    assert facts.call_count == 2
+
+    monkeypatch.setattr(service, "_retained", service._LastIndex())
+    def change_during_preview(_bound):
+        if roles.call_count == 2:
+            support[0] = "withdrawn"
+        return graph, None, {}
+
+    roles.reset_mock(side_effect=True)
+    roles.side_effect = change_during_preview
+    rejected = hosted.client.post("sessions", json=body, headers=headers)
+    assert rejected.status_code == 409 and "claims" not in rejected.json()

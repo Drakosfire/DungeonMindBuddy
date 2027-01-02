@@ -1523,3 +1523,26 @@ it("stops Sessions recovery on abort, changed access or a second interruption",a
     expect(fetcher).toHaveBeenCalledTimes(mode==="twice"?2:1);
   }
 });
+
+it("requires explicit opt-in for recent cards and falls back on the older Sessions contract",async()=>{
+  const scope={managed_world_id:"managed-a",native_world_id:"native",binding_version:1,revision_id:"r",scope_mode:"world",campaign_id:null};
+  const claim={id:"a",kind:"event",session:1,category:null,standing:"reported",modality:"completed",
+    predicate:"arrived",uncertainty:null,roles:[["x","actor",0]]};
+  const preview={schema:"dmb_native_sessions_preview_v1",scope,claims:[claim],labels:{a:"Arrival",x:"Scout"},
+    groups:[],related:[]};
+  const full={...preview,schema:"dmb_native_sessions_v1",narrative:{sessions:[],unplaced:1}};
+  const fetcher=vi.fn<(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>>()
+    .mockResolvedValueOnce(response(preview))
+    .mockResolvedValueOnce(response(preview))
+    .mockResolvedValueOnce(response(full));
+  const {api}=createManagedNativeGraphApi("managed-a",{fetcher});
+  const signal=new AbortController().signal;
+  expect((await api.readSessions!(signal,true)).preview).toBe(true);
+  await expect(api.readSessions!(signal)).rejects.toThrow();
+  expect((await api.readSessions!(signal,true)).preview).toBeUndefined();
+  expect(fetcher.mock.calls.map(([,init])=>JSON.parse(String(init?.body)))).toEqual(
+    Array.from({length:3},()=>({managed_world_id:"managed-a"})),
+  );
+  expect(fetcher.mock.calls.map(([,init])=>new Headers(init?.headers).get("X-Buddy-Connections-Preview")))
+    .toEqual(["1",null,"1"]);
+});
