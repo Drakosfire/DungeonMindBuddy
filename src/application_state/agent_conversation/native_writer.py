@@ -853,7 +853,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if authorization.creative_recall is not None:
         from .creative_recall import GUIDANCE, eligible
         from .native_statement_input import digest
-        if (not authorization.pi_direct or authorization.first_read_offer or not eligible(prefix)
+        if (not authorization.pi_direct or not eligible(prefix)
                 or GUIDANCE not in body.get("instructions", "").split("\n\n")):
             raise ValueError("Creative reference outside direct discussion")
         # Verify the private component separately. Ordinary work, history and evidence
