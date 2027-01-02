@@ -83,7 +83,7 @@ def test_cold_conversation_boundary(application_state_dsn, monkeypatch, tmp_path
     assert reopened == original and restored == exchanges
 
 
-@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie"])
+@pytest.mark.parametrize("case", ["correct", "withdraw", "delete", "unrelated", "disabled", "tie", "trashed_tie", "reclaim", "revoked"])
 def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case):
     """The only prior material sent is the current GM choice at the final writer."""
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
@@ -109,6 +109,13 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
                     expected_pointer_revision=pointer.revision,
                     expected_active_conversation_id=pointer.active_conversation_id))
+            if fresh and case == "trashed_tie":
+                from application_state.agent_conversation.types import ConversationTrashCommand
+                pointer = service.get_world_pointer(world)
+                service.set_conversation_trash(ConversationTrashCommand(world_id=world, command_id=uuid4(),
+                    expected_pointer_revision=pointer.revision,
+                    expected_active_conversation_id=pointer.active_conversation_id,
+                    conversation_id=duplicate), restore=False)
             if fresh and case == "delete":
                 from application_state.agent_conversation.types import ConversationDeleteCommand
                 pointer = service.get_world_pointer(world)
@@ -116,7 +123,31 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                     expected_pointer_revision=pointer.revision,
                     expected_active_conversation_id=pointer.active_conversation_id,
                     conversation_id=original))
-            result = asyncio.run(post(stream=True, overrides=dict(conversation_baseline=capture_pointer())))
+            overrides = dict(conversation_baseline=capture_pointer())
+            continuation = None
+            if fresh and case in ("reclaim", "revoked"):
+                from tests.test_plan_jev_writer import interrupt_unstarted_writer
+                from apps.live_control_server.services.build_construction_stream import reply_sink
+                token = reply_sink.set(lambda *_: None)
+                try:
+                    lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn,
+                        lambda: asyncio.run(post(overrides=overrides)))
+                finally:
+                    reply_sink.reset(token)
+                grant = lost.graph_context_execution.events[-1]
+                assert grant.creative_recall and not wire.calls
+                continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id),
+                                    revision=lost.revision)
+                if case == "revoked":
+                    from application_state.agent_conversation.types import ConversationDeleteCommand
+                    pointer = service.get_world_pointer(world)
+                    service.delete_conversation(ConversationDeleteCommand(world_id=world, command_id=uuid4(),
+                        expected_pointer_revision=pointer.revision,
+                        expected_active_conversation_id=pointer.active_conversation_id, conversation_id=original))
+            result = asyncio.run(post(stream=True, overrides=overrides, continuation=continuation))
+            if fresh and case == "revoked":
+                assert not wire.calls and (result.status_code in (409,503) or '"kind": "error"' in result.text)
+                return
             assert result.status_code == 200, result.text[-400:]
             current = service.get_world_pointer(world).active_conversation_id
             rows = service.list_turns(world, current)
@@ -126,6 +157,10 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
                 for item in decisions.provider_requests:
                     assert offer not in item.content.decode() and b"lantern" not in item.content
                 writer, = wire.calls
+                if continuation:
+                    from hashlib import sha256
+                    assert sha256(writer.content).hexdigest() == grant.envelope_sha256
+                    assert grant in rows[-1].graph_context_execution.events
                 payload = json.loads(writer.content)
                 assert offer not in str(payload) and "singing lantern" not in str(payload)
                 work = json.loads(payload["input"][0]["content"])
@@ -159,9 +194,9 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
         send("Drop the idea.", "Done.", change=("withdraw", None))
     if case == "disabled":
         profile.pop("creative_decisions")
-    if case == "tie":
-        send(offer, "An urn or a bell.", start=True)
+    if case in ("tie", "trashed_tie"):
+        duplicate = send(offer, "An urn or a bell.", start=True)
         send("Keep the bell.", "Agreed.", change=("adopt", dict(adopted="bell", rejected=[], unresolved=[])))
     if case == "unrelated":
         question = "Create a desert encounter."
-    send(question, "A crowd gathers.", fresh=True, expected=revised if case=="correct" else None)
+    send(question, "A crowd gathers.", fresh=True, expected=revised if case in ("correct", "trashed_tie", "reclaim") else None)

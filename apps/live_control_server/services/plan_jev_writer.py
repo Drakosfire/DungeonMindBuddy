@@ -647,7 +647,9 @@ class PlanJevWriter:
                 from application_state.agent_conversation.evidence_selection import page_wire
                 self.provider_work = page_wire(self.provider_work, proof.get("discussion_saved"))
                 wire = self.provider_frame
-                if pi_project is not None and not rule_frame.lookups:
+                # A reclaimed reference must reproduce its authorized direct packet.
+                recalled = getattr(self._resumed_writer, "creative_recall", None) is not None
+                if (pi_project is not None or recalled) and not rule_frame.lookups:
                     wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
                 # The abbreviated wire proves ordinary discussion without a read or revision.
                 direct_dialogue = wire is not self.provider_frame
@@ -730,6 +732,8 @@ class PlanJevWriter:
             self.messages = _pi_world_input(pi_project, self.provider_work, rule_frame, wire)
             self._pi_input_sha256 = canonical_sha256(self.messages)
         else:
+            if self.creative_recall is not None:
+                frames = (self.provider_work, rule_frame, wire)
             self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
         if pi_project is None and self.shared and getattr(rules, 'authoring', None) is None:
             from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3

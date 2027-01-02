@@ -55,9 +55,6 @@ def select(conn, turn, *, scope: Scope | None = None):
     Require corroboration beyond a single shared word. Ambiguous best matches
     abstain. No transcript, alternate candidate or identifier goes to the writer.
     """
-    from . import creative_store
-    from .creative_capture import authorized_pair
-    from .creative_decisions import Decision
 
     if turn.sequence != 1:
         return None
@@ -80,14 +77,27 @@ def select(conn, turn, *, scope: Scope | None = None):
               AND t.conversation_id<>dest.conversation_id AND NOT r.superseded
               AND t.status='completed' AND r.payload->'choice' <> 'null'::jsonb
         )
-        SELECT adoption_id,payload,scope_sha256 FROM matches
-        WHERE score>=2 ORDER BY score DESC FETCH FIRST 1 ROW WITH TIES
+        SELECT adoption_id,payload,scope_sha256,score FROM matches
+        WHERE score>=2 ORDER BY score DESC
     """,
         (turn.user_text, turn.world_id, turn.turn_id, turn.conversation_id),
     ).fetchall()
-    if len(rows) != 1:
-        return None
-    adoption, payload, owner = rows[0]
+    best, best_score = None, 0
+    for adoption, payload, owner, score in rows:
+        if best is not None and score < best_score:
+            break
+        match = _authorized(conn, scope, adoption, payload, owner)
+        if match is not None:
+            if best is not None:
+                return None
+            best, best_score = match, score
+    return best
+
+
+def _authorized(conn, scope, adoption, payload, owner):
+    from . import creative_store
+    from .creative_capture import authorized_pair
+    from .creative_decisions import Decision
 
     selected = Decision.model_validate_json(json.dumps(payload))
     original = selected.sources[0].scope
