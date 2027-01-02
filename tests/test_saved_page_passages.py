@@ -32,11 +32,15 @@ def test_proper_utf8_support(text):
 
 
 @pytest.mark.parametrize("existing", [True, False])
-def test_current_passages_without_graph(tmp_path, monkeypatch, application_state_dsn, record_core_dsn, existing):
+@pytest.mark.parametrize(("markdown", "term"), [
+    ("# Night crossing\n\nThe ferryman answers to Indigo.\n\nRain falls on the path.\n\nThe morning is bright.\n", "Indigo"),
+    ("The lantern is on the table. The inscription reads Opalglimmeralder.", "Opalglimmeralder"),
+], ids=("paragraphs", "word-at-byte-boundary"))
+def test_current_passages_without_graph(
+    tmp_path, monkeypatch, application_state_dsn, record_core_dsn, existing, markdown, term,
+):
     monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: record_core_dsn)
-    world, page = _committed_source(tmp_path, provisioned=True, markdown=(
-        "# Night crossing\n\nThe ferryman answers to Indigo.\n\nRain falls on the path.\n\nThe morning is bright.\n"
-    ))
+    world, page = _committed_source(tmp_path, provisioned=True, markdown=markdown)
     saved = native.get_committed_page_snapshot(tmp_path, page.document_id)
     pins = dict(expected_revision=saved.loaded_revision, expected_body_sha256=saved.content_sha256,
                 expected_campaign_id=world.world_id)
@@ -69,12 +73,12 @@ def test_current_passages_without_graph(tmp_path, monkeypatch, application_state
     assert len(context.admitted_source_metadata) == 1
     # Core currently applies its whole-body transfer guard to term batches too.
     # Prove index availability independently from the order of the opaque refs.
-    searches = [search_admitted_native_spans(context.access, [ref], ("indigo",))
+    searches = [search_admitted_native_spans(context.access, [ref], (term.casefold(),))
                 for ref in result.evidence]
     assert all(search.complete and search.scanned_spans == 1 for search in searches)
     match, = [match for search in searches for match in search.matches]
     passage = open_admitted_native_span(context.access, match.pin)
-    assert "Indigo" in passage.text and passage.text != saved.markdown
+    assert term in passage.text and passage.text != saved.markdown
     from pydantic import TypeAdapter
     from application_state.agent_conversation import native_corpus as records
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
