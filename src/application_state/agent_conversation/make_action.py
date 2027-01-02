@@ -38,6 +38,15 @@ MAKE_SCOPE = (
 )
 
 
+CREATIVE_SCOPE = (
+    "May Buddy consult saved World records if needed? Include by default, including brainstorming and "
+    "requests for a reply in chat. The destination of the reply does not restrict its sources. Exclude "
+    "when the user rules out lookup or limits you to specific material, the conversation or fresh "
+    "invention without campaign context. Respect restrictions carried forward from earlier turns. This "
+    "choice never requires a lookup."
+)
+
+
 REPLY_SCOPE = (
     "Requested help: Make. Choose the immediate action. Where should the result go? "
     "A reply to the user belongs in discuss, even when the reply is polished, structured or intended for later use. "
@@ -54,17 +63,19 @@ def describe_make(action, *, wording=None):
     if "write_document" not in work.options:
         return action
     descriptions = {key: DESCRIPTIONS[key] for key in work.options}
-    if wording == "reply_scope_v2":
+    reply = wording in ("reply_scope_v2", "creative_scope_v3")
+    if reply:
         descriptions["discuss"] = REPLY_DISCUSSION
-    if wording in ("save_scope_v1", "reply_scope_v2") and "graph_add" in descriptions:
+    if (wording == "save_scope_v1" or reply) and "graph_add" in descriptions:
         # The shared catalog distinguishes invention from saving a named object.
         descriptions["graph_add"] = work.option_descriptions["graph_add"]
+        scope = CREATIVE_SCOPE if wording == "creative_scope_v3" else MAKE_SCOPE
         rest = [
-            question.model_copy(update={"question": MAKE_SCOPE}) if question.name == "source_scope" else question
+            question.model_copy(update={"question": scope}) if question.name == "source_scope" else question
             for question in rest
         ]
     rewritten = work.model_copy(update={
-        "question": REPLY_SCOPE if wording == "reply_scope_v2" else REQUEST_FIRST,
+        "question": REPLY_SCOPE if reply else REQUEST_FIRST,
         "option_descriptions": descriptions,
     })
     return action.model_copy(update={"questions": (rewritten, *rest)})

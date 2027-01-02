@@ -150,6 +150,28 @@ revision continuations confer no offer. Reconstruct that decision on replay.
 It never selects a read or grants access. The host must separately check
 authority, budget and the actual native tool call before reading anything.
 
+### Creative continuity in Make
+
+In a fresh World opening with both Graph Add and document creation, the
+`creative_scope_v3` Make question separates permission to consult the World
+from the destination of the reply. A request for prose in chat can still
+depend on an established relationship. A source restriction in the current
+request or admitted history still applies.
+
+Only a linked Make discussion with an affirmative optional research vote
+records `creative_offer=creative_v1`. Reconstruct the offer from the original
+ballot, including its wording version. The same event supplies the first
+tool description at dispatch, authorization and recovery. The writer can
+answer directly for a self-contained invention. When it asks for a fact,
+use the existing authorized passage path. On the grounded continuation,
+preserve an established detail while suggesting a compatible way to keep
+the creative payoff. A tentative idea leaves a retcon up to the GM.
+
+Older ballots retain their original prompt and tool digest. Deploy compatible
+readers before writing the new version. After a new receipt, use forward
+recovery preserving these readers. No new store, inference stage or write
+permission is involved.
+
 ### First evidence request
 
 A fresh, authorized World discussion can now offer one strict `read_source`

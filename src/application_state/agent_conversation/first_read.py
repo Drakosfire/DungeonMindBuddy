@@ -17,8 +17,38 @@ READ = dict(name="read_source", description=(
                     properties=dict(detail=dict(type="string", minLength=1, maxLength=320))))
 
 
-def tools():
-    return [dict(type="function", strict=True, **READ)]
+CREATIVE_DESCRIPTION = (
+    "Look up a missing fact the user needs from authorized World records. If they ask about an existing "
+    "identity, relationship or history, check it before building on a tentative idea. Otherwise use the "
+    "premises they gave you. Invent what comes next directly, even for named characters. Follow the "
+    "conversation’s scope. A rehearsal or a summary of this conversation uses its own events. An open "
+    "page alone is never a reason to look up more."
+)
+
+
+def creative_offer(parent, step, optional):
+    """Only the linked Make ballot can opt an eligible discussion into this wording."""
+    from .domain_link import DomainLinkV1
+    if (optional is True and isinstance(step, DomainLinkV1) and step.selected == "make"
+            and getattr(parent, "make_action_wording", None) == "creative_scope_v3"):
+        return "creative_v1"
+    return None
+
+
+def creative_discussion(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+    opening = next((e for e in execution.events if type(e) is NativeRetrievalSelectedV1), None)
+    return opening is not None and opening.creative_offer == "creative_v1"
+
+
+def definition(execution):
+    if execution is not None and creative_discussion(execution):
+        return dict(READ, description=CREATIVE_DESCRIPTION)
+    return READ
+
+
+def tools(execution=None):
+    return [dict(type="function", strict=True, **definition(execution))]
 
 
 class FirstRead(Strict):
@@ -82,7 +112,7 @@ def witness(execution):
     opening, writer, sent, received = prefix[-4:]
     if (start.intent_event_id != opening.event_id
             or type(writer) is not NativeWriterAuthorizedV1 or not writer.first_read_offer
-            or not writer.pi_direct or writer.tool_schema_sha256 != canonical_sha256(tools())
+            or not writer.pi_direct or writer.tool_schema_sha256 != canonical_sha256(tools(execution))
             or type(sent) is not ProviderOutcomeEventV1 or type(received) is not ProviderOutcomeEventV1
             or not (call.provider_attempt_id == writer.provider_attempt_id ==
                     sent.provider_attempt_id == received.provider_attempt_id)

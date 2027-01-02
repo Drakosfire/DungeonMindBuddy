@@ -1407,13 +1407,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       recap=False, message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, real_saved_page=False, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, lineup_pin=None, change_lineup=None,
-                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False, direction_trace=None, creative_answer=None):
+                      read_choice=None, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None, pending_pages=False, core_world=None, lexical=False, attached=None, native_pages=(), memory=False, direction_trace=None, creative_answer=None, creative_make=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     lineup = lineup_pin is not None
     domain = "remember" if memory or lineup or draft_choice in ("find", "list") else "imagine"
     if placement or evidence == "reservation" or read_choice == "preview_document" or draft_choice in (BUILD_EDIT, "preview_sky_accent", "preview_theme_accent"):
         domain = "change"
-    elif draft_choice == "preview_prepare_combat":
+    elif creative_make or draft_choice == "preview_prepare_combat":
         domain = "make"
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1841,6 +1841,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                          or (surface == "workspace" and evidence == "source"))):
                 work = json.loads(packet["input"][0]["content"])
                 assert work["requested_work"] == ("discuss" if first_read else read_choice or "read_source")
+            if creative_make and first_read and packet["text"]["format"]["name"] != "world_evidence_review":
+                from application_state.agent_conversation.response_prompt import CREATIVE_SYNTHESIS, CREATIVE_CONTINUITY
+                from application_state.agent_conversation.first_read import CREATIVE_DESCRIPTION
+                assert packet["instructions"].count(CREATIVE_SYNTHESIS.text) == 1
+                assert packet["instructions"].count(CREATIVE_CONTINUITY.text) == int(bool(optional_calls))
+                if not optional_calls:
+                    assert packet["tools"][0]["description"] == CREATIVE_DESCRIPTION
+            if creative_make and not first_read:
+                from application_state.agent_conversation.response_prompt import CREATIVE_SYNTHESIS
+                assert not packet["tools"] and CREATIVE_SYNTHESIS.text not in packet["instructions"]
             if first_read and not optional_calls:
                 assert [t["name"] for t in packet["tools"]] == ["read_source"]
                 optional_calls.append(packet)
@@ -2172,7 +2182,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 self.text = json.dumps(creative_answer(json.loads(req.content), json.loads(self.text)))
             if first_read == "prose":
                 from application_state.agent_conversation.first_read import tools
-                self.expected_tools = tools()
+                if creative_make:
+                    from application_state.agent_conversation.first_read import CREATIVE_DESCRIPTION
+                    self.expected_tools = [dict(tools()[0], description=CREATIVE_DESCRIPTION)]
+                else:
+                    self.expected_tools = tools()
             response = await super().handle_async_request(req)
             if not json.loads(req.content).get("stream"):
                 return response
@@ -2737,8 +2751,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         fragments = [event for event in events if event["kind"] == "reply_text"]
         assert [event["sequence"] for event in fragments] == list(range(1, len(fragments) + 1))
         streamed = "".join(event["text"] for event in fragments)
-        if focused and compare_saved:
-            # Mixed native evidence adds this host qualification at commit, outside model prose.
+        if (focused and compare_saved) or (creative_make and first_read == "read"):
+            # Native evidence adds this host qualification at commit, outside model prose.
             assert streamed + "\nThis answer uses partial retrieval and does not establish corpus completeness." == saved["assistant_text"]
         else:
             assert streamed == saved["assistant_text"]
@@ -3085,6 +3099,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert list(opening["questions"]) == (["requested_work", "source_scope"] if scope else ["requested_work"])
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
+            ({"graph_add", "graph_create_and_connect", "write_document"} if creative_make else set()) |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"inspect_relationship"} if hosted and not selection_chat and surface in ("build", "plan", "workspace") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
@@ -3374,7 +3389,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     instructions = json.loads(wire.calls[0].content)["instructions"]
     if not memory:
         opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
-        assert "possible complications" in opening["criteria"]["discuss"]
+        if creative_make:
+            from application_state.agent_conversation.make_action import CREATIVE_SCOPE, REPLY_DISCUSSION
+            assert opening["criteria"]["discuss"] == REPLY_DISCUSSION
+            assert json.loads(decisions.calls[0].content)["questions"]["source_scope"]["instructions"] == CREATIVE_SCOPE
+        else:
+            assert "possible complications" in opening["criteria"]["discuss"]
     if evidence == "reservation":
         from application_state.agent_conversation.plan_authoring import validate_stored_authoring_result
         from application_state.plan_action_dialogue.repository import get_authoring_for_turn
@@ -4570,6 +4590,37 @@ def test_run_offer_requires_grounded_discussion_without_explicit_reference(work)
     assert enabled(run, rules, frame, execution) is (work in {"discuss", "read_source"})
     intent.authored_references = object()
     assert not enabled(run, rules, frame, execution)
+
+
+@pytest.mark.parametrize("tied", [True, False])
+def test_make_optional_source_restriction(application_state_dsn, monkeypatch, tmp_path, request, tied):
+    from tests.hosted_world_discussion import hosted_discussion
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct",
+            request, creative_make=True, hosted=boundary, tied_scope=tied,
+            message_override="Write a new scene using just this chat.")
+    assert not any(getattr(e, "creative_offer", None) for e in turn.graph_context_execution.events)
+
+
+@pytest.mark.parametrize("mode", ["read", "prose"])
+def test_make_optional_source(application_state_dsn, monkeypatch, tmp_path, request, mode):
+    from tests.hosted_world_discussion import hosted_discussion
+    from tests.page_fixtures import create_page_fixture, save_page
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    text = "Névé hid the silver bell.\n\n" + "Irrelevant background. " * 20
+    saved = save_page(tmp_path, page.document_id, text)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+            "native_pages" if mode == "read" else "direct", request, first_read=mode,
+            hosted=boundary, creative_make=True, native_pages=[(saved, text)] if mode == "read" else (),
+            review_move="finish" if mode == "read" else None,
+            message_override="Write a scene about what Névé hid." if mode=="read" else "Invent a complication.")
+    execution = turn.graph_context_execution
+    opening, = [e for e in execution.events if getattr(e, "creative_offer", None)]
+    assert opening.creative_offer == "creative_v1" and opening.optional_research
+    assert bool(turn.completion.native_body_citations) == (mode == "read")
 
 
 @pytest.mark.parametrize("mode", ["read", "prose"])

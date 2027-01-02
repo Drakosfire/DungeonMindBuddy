@@ -1386,7 +1386,7 @@ class SurfaceNativeExecutionV1(Strict):
                     prefix = self.model_copy(update={"events": self.events[:event.sequence]})
                     if event.first_read_offer:
                         from .first_read import eligible, tools
-                        if (not eligible(prefix) or not event.pi_direct or event.tool_schema_sha256 != t.canonical_sha256(tools())):
+                        if (not eligible(prefix) or not event.pi_direct or event.tool_schema_sha256 != t.canonical_sha256(tools(prefix))):
                             raise ValueError("Optional research needs an eligible discussion")
                     if event.build_suggestion is not None:
                         event.build_suggestion.placement.resolve(prefix)

@@ -528,7 +528,7 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
             raise ApplicationStateConflictError("Native writer input requires atomic admission")
         with storage_phase("native_writer_rules_prepare"):
             fresh_packet_proof = packet_input_records(current.execution, prepared_request_json,
-                first_read_offer=authorization.first_read_offer,
+                first_read_offer=authorization.first_read_offer, graph_execution=graph_execution,
                 expected_envelope_sha256=authorization.envelope_sha256,
                 allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1))
             _, _, outputs, supports = fresh_packet_proof

@@ -580,6 +580,14 @@ def test_writer_tool_receipt_reopens_only_its_selected_record_continuation():
     before = [opening, writer, sent, received]
     events = [*before, start, *ledger.events]
     records.validate(q, turn(events))
+    creative = opening.model_copy(update={"creative_offer": "creative_v1"})
+    changed = tools(turn([creative]))
+    assert changed != tools()
+    new_writer = writer.model_copy(update={"tool_schema_sha256": t.canonical_sha256(changed)})
+    records.validate(q, turn([creative, new_writer, *events[2:]]))
+    for mismatched in ((creative, writer), (opening, new_writer)):
+        with pytest.raises(ValueError):
+            records.validate(q, turn([*mismatched, *events[2:]]))
     prefix = records._OwnedRecordPrefix()
     for end in range(1, len(events) + 1):
         prefix.validate(q, turn(events[:end]))

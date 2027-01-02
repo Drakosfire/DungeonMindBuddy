@@ -721,7 +721,7 @@ def test_world_document_criteria_follow_the_actual_offer(monkeypatch, menu, foll
                                allowed_operations=("discover_more", "finish_retrieval"))
     assert dispatch.parent.authoring_intent == expected
     graph_make = {"graph_add", "write_document"}.issubset(menu)
-    assert dispatch.parent.make_action_wording == ("reply_scope_v2" if graph_make else None)
+    assert dispatch.parent.make_action_wording == ("creative_scope_v3" if graph_make else None)
     assert dispatch.parent.inventory_menu == "v2"
     assert dispatch.parent.draft_action_wording == ("v1" if expected == "request_v2" else None)
     assert dispatch.parent.combat_note_wording == ("v1" if "edit_document" in menu else None)
