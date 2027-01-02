@@ -136,6 +136,8 @@ def test_cold_choice(application_state_dsn, monkeypatch, tmp_path, request, case
             if change:
                 operation, choice = change
                 response["creative_decision"] = dict(operation=operation, offer_exchange=reference, choice=choice)
+            elif "creative_decision" in body["text"]["format"]["schema"]["properties"]:
+                response["creative_decision"] = None
             return response
 
         def inspect(service, world, capture_pointer, post, wire, decisions, **_):
