@@ -10564,23 +10564,6 @@ def test_graph_paths_overlapping_owner_reads_share_work():
         assert first.result() is second.result()
 
 
-def test_private_creative_library_owner(hosted, application_state_dsn, monkeypatch):
-    from apps.live_control_server.routes import conversation_library as api
-
-    monkeypatch.setattr(api, "_verified_world_id", lambda world: world)
-    path = "/api/live/agent/worlds/managed/conversations/creative-decisions"
-    assert hosted.client.request("GET", path, session=None).status_code == 401
-    assert hosted.client.request("GET", path, session="other-session").status_code == 403
-    response = hosted.client.request("GET", path)
-    assert response.status_code == 200, response.text
-    assert response.json() == {"choices": []}
-    target = path + "/" + str(uuid4())
-    change = {"expected": "a" * 64, "operation": "forget"}
-    assert hosted.client.request("POST", target, json=change, origin=None).status_code == 403
-    assert hosted.client.request("POST", target, json=change, session="other-session").status_code == 403
-    assert hosted.client.request("POST", target, json=change).status_code == 409
-
-
 @pytest.mark.parametrize("first", ["paths", "sessions"])
 def test_graph_sessions_and_paths_share_current_owner_projection(hosted, monkeypatch, first):
     from apps.live_control_server.services import native_graph_paths as service
@@ -10667,3 +10650,20 @@ def test_graph_sessions_labels_only_include_visible_unambiguous_occurrences():
     for values in [set(), {" "}, {"Scout", "Someone"}]:
         with pytest.raises(ValueError):
             _visible_labels(claims, {**labels, "actor":values}, ValueError())
+
+
+def test_private_creative_library_owner(hosted, application_state_dsn, monkeypatch):
+    from apps.live_control_server.routes import conversation_library as api
+
+    monkeypatch.setattr(api, "_verified_world_id", lambda world: world)
+    path = "/api/live/agent/worlds/managed/conversations/creative-decisions"
+    assert hosted.client.request("GET", path, session=None).status_code == 401
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"choices": []}
+    target = path + "/" + str(uuid4())
+    change = {"expected": "a" * 64, "operation": "forget"}
+    assert hosted.client.request("POST", target, json=change, origin=None).status_code == 403
+    assert hosted.client.request("POST", target, json=change, session="other-session").status_code == 403
+    assert hosted.client.request("POST", target, json=change).status_code == 409
