@@ -18,7 +18,11 @@ const chapterKey=(s:Chapter)=>JSON.stringify([s.campaign,s.session,s.source]);
 export function Story({graph,paths,initial,inspect,scope}:Props) {
   const data=paths.narrative!;
   const [query,setQuery]=useState("");
-  const [person,focus]=useState<string|null>(()=>initial && paths.claims.some(c=>c.kind!=="reference" && (initial===c.id || c.roles.some(([rid])=>rid===initial)))?initial:null);
+  const [person,focus]=useState<string|null>(()=> {
+    if(!initial)return null;
+    const ids=new Set(paths.groups.find(g=>g.includes(initial))??[initial]);
+    return paths.claims.some(c=>c.kind!=="reference" && (initial===c.id || c.roles.some(([rid])=>ids.has(rid))))?initial:null;
+  });
   const [place,locate]=useState("");
   const [choice,choose]=useState("");
   const [sourceOrder,source]=useState(false);
