@@ -39,6 +39,7 @@ _QUERY = RecordFactQuery(
     subjects=frozenset(), details=frozenset(),
     scope_axis="dungeonbuddy.scope:campaign", scope_output="multiple_scope_details",
     root_metadata_schema=CORPUS_CONTEXT_SCHEMA,
+    literal_text_predicates=frozenset({"dnd5e:name"}),
 )
 
 
