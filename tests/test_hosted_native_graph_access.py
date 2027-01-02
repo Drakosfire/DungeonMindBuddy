@@ -10405,8 +10405,11 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     from dataclasses import replace
     from dungeonmind.infrastructure.postgres.record_head import RecordHead
     from unittest.mock import Mock
+    from time import monotonic
 
     monkeypatch.setattr(service, "_retained", service._LastIndex())
+    elapsed = [0]
+    monkeypatch.setattr(service, "monotonic", lambda: monotonic() + elapsed[0])
     generation = ["start"]
     monkeypatch.setattr(service, "_support", lambda _: generation[0])
     bound = hosted.lane.bound
@@ -10437,7 +10440,8 @@ def test_graph_paths_current_facts_recheck_source_epoch(hosted, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["scope"]["scope_mode"] == "world"
 
-    assert hosted.client.post("paths", json=body).status_code == 200
+    elapsed[0] = 91
+    assert hosted.client.post("paths", json=body).json() == response.json()
     assert facts.call_count == 1 and roles.call_count == 3
     generation[0] = "changed"
     assert hosted.client.post("paths", json=body).status_code == 200
@@ -10525,7 +10529,7 @@ def test_graph_paths_only_open_pinned_spans(monkeypatch):
     proof.assert_not_called()
 
 
-def test_graph_paths_index_rechecks_authority_and_expires(monkeypatch):
+def test_graph_paths_index_retains_only_the_matching_key(monkeypatch):
     from apps.live_control_server.services import native_graph_paths as service
     from unittest.mock import Mock
     now = [1]
@@ -10535,7 +10539,8 @@ def test_graph_paths_index_rechecks_authority_and_expires(monkeypatch):
     first, ready_at = cache.read("owner", build)
     assert cache.read("owner", build) == (first, ready_at)
     now[0] += 91
-    assert cache.read("owner", build)[0] is not first
+    assert cache.read("owner", build) == (first, ready_at)
+    build.assert_called_once()
     assert cache.read("other", build)[0] is not cache.read("owner", build)[0]
     assert cache.read(None, build)[0] is not cache.read(None, build)[0]
     with pytest.raises(ValueError):
@@ -10560,6 +10565,34 @@ def test_graph_paths_overlapping_owner_reads_share_work():
         second = workers.submit(cache.read, "scope", build)
         finish.set()
         assert first.result() == second.result()
+
+
+def test_graph_paths_expired_unfinished_build_can_be_replaced(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from apps.live_control_server.services import native_graph_paths as service
+
+    now = [1]
+    monkeypatch.setattr(service, "monotonic", lambda: now[0])
+    cache = service._LastIndex()
+    started, finish = Event(), Event()
+
+    def stalled_build():
+        started.set()
+        assert finish.wait(5)
+        return "old"
+
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        old = workers.submit(cache.read, "scope", stalled_build)
+        try:
+            assert started.wait(5)
+            now[0] += 91
+            replacement = cache.read("scope", lambda: "new")
+        finally:
+            finish.set()
+        assert old.result(timeout=5)[0] == "old"
+    assert replacement[0] == "new"
+    assert cache.read("scope", lambda: pytest.fail("replacement must remain cached")) == replacement
 
 
 @pytest.mark.parametrize("first", ["paths", "sessions"])
