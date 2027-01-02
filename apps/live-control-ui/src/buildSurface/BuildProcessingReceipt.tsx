@@ -1,4 +1,4 @@
-import {useState, type ReactNode} from "react";
+import {useEffect, useState, type ReactNode} from "react";
 import {SurfaceContextPopover} from "../surfaceInteraction/contextHost";
 import {createPortal} from "react-dom";
 import type {ProcessingState, Receipt} from "../api/documentReceipts";
@@ -72,7 +72,8 @@ export type ReceiptResult = ReturnType<typeof useDocumentReceipts>;
 export function ReceiptDetails({result,worldId,revision,digest,dirty,phase}: {
   phase?:string; result:ReceiptResult; worldId:string; revision:number; digest:string; dirty:boolean;
 }) {
-  const {data,stale,denied,conflict,retry} = result;
+  const {data,stale,denied,conflict,retry,observeGraph} = result;
+  useEffect(() => observeGraph?.(), [observeGraph]);
   if (conflict) return <div className="build-processing-receipt">
     <span role="status">Processing status could not be confirmed.</span>
     {retry && <button type="button" className="surface-context-action" onClick={retry}>Check again</button>}
