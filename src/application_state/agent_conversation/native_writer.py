@@ -850,6 +850,22 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     # Content validators receive only messages. Verify the full unmodified
     # function menu and wire below against the durable grant.
     frames_body = dict(body, tools=[]) if authorization.first_read_offer else body
+    if authorization.creative_recall is not None:
+        from .creative_recall import GUIDANCE, eligible
+        from .native_statement_input import digest
+        if (not authorization.pi_direct or authorization.first_read_offer or not eligible(prefix)
+                or GUIDANCE not in body.get("instructions", "").split("\n\n")):
+            raise ValueError("Creative reference outside direct discussion")
+        # Verify the private component separately. Ordinary work, history and evidence
+        # still require their exact frames. The envelope hash covers the original wire.
+        first, *rest = frames_body["input"]
+        work = strict_json(first["content"])
+        reference = work.pop("creative_reference", None)
+        if (not reference or digest(reference) != authorization.creative_recall.reference_sha256
+                or work != {"requested_work": "discuss", "dialogue_reference": []}):
+            raise ValueError("Changed or misplaced creative reference")
+        from .native_statement_input import canonical
+        frames_body = dict(frames_body, input=[dict(first, content=canonical(work)), *rest])
     frame,work_frame = _input_frames(frames_body,prefix,expected_work['schema'],prose_frame=prose_frame,
         prose_work=prose_work, build_suggestion=authorization.build_suggestion is not None,
         focused=getattr(authorization.discussion_saved, "focused_recap", None) is not None)
